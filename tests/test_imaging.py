@@ -44,6 +44,11 @@ class FitPortraitTest(unittest.TestCase):
         self.assertFalse(info["cropped"])
         self.assertEqual(info["size"], [1536, 1024])
 
+    def test_crop_false_keeps_size(self):
+        info = fit_portrait(png((1086, 1448)), self.dest, crop=False)
+        self.assertFalse(info["cropped"])
+        self.assertEqual(info["size"], [1086, 1448])
+
     def test_broken_bytes_raise(self):
         from toonkit.util import ToonError
         with self.assertRaises(ToonError):

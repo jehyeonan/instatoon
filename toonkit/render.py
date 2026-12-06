@@ -16,12 +16,13 @@ from .util import ToonError
 class Job(object):
     """생성 1건. register(path, origin) 은 등록 후 rejected 사유(없으면 None)를 돌려준다."""
 
-    def __init__(self, label, slug, prompt_file, refs, register):
+    def __init__(self, label, slug, prompt_file, refs, register, crop=True):
         self.label = label
         self.slug = slug
         self.prompt_file = prompt_file
         self.refs = list(refs)
         self.register = register
+        self.crop = crop
 
     def endpoint(self):
         return "edits" if self.refs else "generations"
@@ -75,7 +76,7 @@ def run(jobs, client, resolution="2k", retries=2, parallel=4, out=print):
                     out("%s: 생성 실패 — %s" % (job.label, e))
                     continue
                 path = os.path.join(tmp, "%s_try%d.png" % (job.slug, attempt + 1))
-                info = imaging.fit_portrait(raw, path)
+                info = imaging.fit_portrait(raw, path, crop=job.crop)
                 origin = dict(meta, resolution=resolution, source_size=info["source_size"], cropped=info["cropped"])
                 reason = job.register(path, origin)
                 if not reason:

@@ -10,9 +10,10 @@ from .util import RATIO_MAX, RATIO_MIN, ToonError, crop_box
 FIT_MIN, FIT_MAX = 0.60, 0.90
 
 
-def fit_portrait(raw, dest):
+def fit_portrait(raw, dest, crop=True):
     """PNG/JPEG 바이트를 4:5 세로로 맞춰 dest 에 PNG 로 저장한다.
 
+    crop=False 이면 자르지 않고 PNG 로만 저장한다(캐릭터 시트처럼 비율 제한이 없는 이미지).
     돌려주는 값: {"source_size": [w, h], "size": [w, h], "cropped": bool}
     """
     try:
@@ -23,7 +24,7 @@ def fit_portrait(raw, dest):
     w, h = im.size
     r = w / float(h)
     cropped = False
-    if FIT_MIN <= r <= FIT_MAX and not (RATIO_MIN <= r <= RATIO_MAX):
+    if crop and FIT_MIN <= r <= FIT_MAX and not (RATIO_MIN <= r <= RATIO_MAX):
         im = im.crop(crop_box(w, h, 4, 5))
         cropped = True
     if im.mode not in ("RGB", "RGBA", "L"):
