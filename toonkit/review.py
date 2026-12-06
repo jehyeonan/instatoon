@@ -135,10 +135,13 @@ def run(proj, ep, sb, pages, client, stage, parallel=4):
 
 
 def current_issues(proj, ep, n):
-    """검수한 이미지가 지금 파일과 같은 단계의 문제만 돌려준다. [(stage, issue)]"""
+    """검수한 이미지가 지금 채택된 이미지(gen) 또는 지금의 lettered.png 와 같은 단계의 문제만 돌려준다. [(stage, issue)]"""
     found = []
     for stage, r in sorted((load(proj, ep)["pages"].get(str(n)) or {}).items()):
-        path = proj.resolve(r.get("image", ""))
-        if os.path.isfile(path) and file_hash(path) == r.get("sha1"):
+        try:
+            path, _ = page_image(proj, ep, n, stage)
+        except ToonError:
+            continue
+        if file_hash(path) == r.get("sha1"):
             found += [(stage, it) for it in r.get("issues") or []]
     return found
