@@ -113,7 +113,7 @@ export 는 모든 장을 검증하고 out.tmp 에 다 만든 뒤에만 out/ 으�
     python -m unittest                       # 스킬 폴더에서
     python tests/e2e_example.py              # 생성 없이 예제 E2E (결과 /tmp/instatoon_e2e)
 
-Grok 관련 테스트는 로컬 가짜 API 서버(tests/fake_grok.py)를 띄워 요청 형식, 재시도, 4:5 크롭, 재생성, 검수 결과의 무효화를 확인한다. 키나 네트워크가 필요 없다.
+`python tests/e2e_grok.py` 는 Grok 경로 전체(style render → character render → render → review → letter → export)를 가짜 서버로 돌린다. Grok 관련 테스트는 로컬 가짜 API 서버(tests/fake_grok.py)를 띄워 요청 형식, 재시도, 4:5 크롭, 재생성, 검수 결과의 무효화를 확인한다. 키나 네트워크가 필요 없다.
 
 ## 예제 시리즈
 

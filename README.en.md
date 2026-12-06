@@ -74,6 +74,7 @@ Details and sources: [references/grok-guide.md](references/grok-guide.md).
 
     python -m unittest              # 170+ tests, no network
     python tests/e2e_example.py     # example episode end to end with placeholder images
+    python tests/e2e_grok.py        # the whole Grok path against the fake API server
 
 Grok tests run against a local fake API server (`tests/fake_grok.py`) that checks request shape, retries, cropping, regeneration and review invalidation. CI runs on Python 3.9 and 3.12.
 
