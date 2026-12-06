@@ -146,7 +146,11 @@ class Client(object):
             raise ToonError("Grok 이미지 편집은 참조 이미지를 %d장까지 받습니다(%d장 요청). 등장인물이나 레퍼런스를 줄이세요."
                             % (MAX_EDIT_IMAGES, len(image_paths)))
         body = self._image_body(prompt, resolution)
-        body["images"] = [self._image_ref(p) for p in image_paths]
+        refs = [self._image_ref(p) for p in image_paths]
+        if self.config.api_style == "xai" and len(refs) == 1:
+            body["image"] = refs[0]  # xAI 문서의 단일 이미지 편집 예제 형식
+        else:
+            body["images"] = refs  # 여러 장(xAI) 또는 OpenAI 호환 형식
         res = self.call("POST", "/images/edits", body)
         return self._first_image(res, "edits")
 

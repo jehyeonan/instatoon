@@ -52,7 +52,7 @@ class StyleAndSheetRenderTests(unittest.TestCase):
         self.assertEqual(code, 0, e + o)
         req = g.requests[-1]
         self.assertTrue(req["path"].endswith("/images/edits"))
-        self.assertEqual(len(req["body"]["images"]), 1)
+        self.assertIn("url", req["body"]["image"])
         with open(os.path.join(self.root, "characters/hero/character.json"), encoding="utf-8") as f:
             sheets = json.load(f)["sheets"]
         self.assertEqual(sheets[-1]["origin"]["endpoint"], "edits")

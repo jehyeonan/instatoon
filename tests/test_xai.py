@@ -47,9 +47,17 @@ class ImageTest(unittest.TestCase):
         self.assertTrue(raw.startswith(b"\x89PNG"))
         self.assertEqual(meta["endpoint"], "generations")
 
-    def test_edit_uses_xai_image_objects(self):
+    def test_single_ref_uses_image_object(self):
         with FakeGrok() as g:
             client(g.base_url).edit_image("same girl", [self.ref])
+        body = g.requests[0]["body"]
+        self.assertNotIn("images", body)
+        self.assertEqual(body["image"]["type"], "image_url")
+        self.assertTrue(body["image"]["url"].startswith("data:image/png;base64,"))
+
+    def test_multiple_refs_use_images_array(self):
+        with FakeGrok() as g:
+            client(g.base_url).edit_image("two people", [self.ref, self.ref])
         img = g.requests[0]["body"]["images"][0]
         self.assertEqual(img["type"], "image_url")
         self.assertTrue(img["url"].startswith("data:image/png;base64,"))
