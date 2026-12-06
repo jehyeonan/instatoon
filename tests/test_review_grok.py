@@ -75,6 +75,18 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(code, 0, e + o)
         self.assertIn("건너뜁니다: 1, 4, 5, 6, 7, 8", o)
         self.assertEqual(len(g.requests), 2)
+    def test_lettered_question_lists_added_text(self):
+        import json as _json
+        from toonkit import review
+        from toonkit.project import Project
+        proj = Project.open(self.root)
+        with open(os.path.join(self.root, "episodes/ep01/storyboard.json"), encoding="utf-8") as f:
+            sb = _json.load(f)
+        page = [p for p in sb["pages"] if p["n"] == 2][0]
+        q = review.build_question(proj, page, "lettered")
+        self.assertIn(page["lines"][0]["text"], q)
+        self.assertIn("never report these as stray text", q)
+        self.assertNotIn("Text added on purpose", review.build_question(proj, page, "gen"))
 
 
 if __name__ == "__main__":

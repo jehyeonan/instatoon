@@ -35,9 +35,11 @@ GEN_CHECKS = """Check the artwork (speech bubbles are added later, so there must
 7. scene: props, number of people or action contradict the scene.
 """
 
-LETTERED_CHECKS = """This is the lettered page: speech bubbles, captions and titles were added on purpose. Check:
+LETTERED_CHECKS = """This is the lettered page: speech bubbles, captions, sound effects and titles were added on purpose.
+Text added on purpose by lettering (never report these as stray text): {added}
+At this stage do not report scene, pose, layout or empty-space issues; only check:
 1. balloon: a bubble, caption or title covers a face, hands or a key prop; a tail points at the wrong person; text is cut off or too small to read.
-2. stray_text: text inside the artwork itself (not in added bubbles/titles) that is not in the allowed list.
+2. stray_text: text drawn inside the artwork itself that is neither added lettering nor in the allowed list.
 3. character: a character's look differs from the sheet or from these required attributes: {attrs}
 """
 
@@ -66,6 +68,18 @@ def page_image(proj, ep, n, stage):
     return src, v
 
 
+def lettered_texts(proj, page):
+    """식자로 일부러 얹은 글자: 대사, 표지 제목·라벨, 엔딩 문구."""
+    texts = [str(ln.get("text", "")) for ln in page.get("lines") or [] if isinstance(ln, dict)]
+    if page.get("kind") == "cover":
+        texts += [str(t) for t in page.get("cover_title") or []]
+        texts.append("series title and episode label (e.g. %s)" % proj.series.get("title", ""))
+    if page.get("kind") == "ending":
+        ending = proj.series.get("ending") or {}
+        texts += [str(ending[k]) for k in ("series_line", "tagline", "follow_text") if ending.get(k)]
+    return texts
+
+
 def build_question(proj, page, stage):
     cast, attrs, sheets = [], [], []
     for cid in page.get("cast") or []:
@@ -79,7 +93,8 @@ def build_question(proj, page, stage):
                          cast="; ".join(cast) or "none",
                          allow=", ".join('"%s"' % t for t in allow) or "none (no text at all)")
     checks = LETTERED_CHECKS if stage == "lettered" else GEN_CHECKS
-    text += "\n" + checks.format(attrs="; ".join(attrs) or "(none listed)")
+    added = "; ".join('"%s"' % t for t in lettered_texts(proj, page)) or "none"
+    text += "\n" + checks.format(attrs="; ".join(attrs) or "(none listed)", added=added)
     text += "\n" + ANSWER.format(types=", ".join(ISSUE_TYPES))
     return text
 
