@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import tempfile
 import unittest
 from unittest import mock
 
@@ -85,6 +86,38 @@ class RenderTests(unittest.TestCase):
             rows = [json.loads(x) for x in f if x.strip()]
         self.assertEqual(rows[-1]["provider"], "grok")
         self.assertEqual(rows[-1]["endpoint"], "edits")
+
+class PartialFailureTest(unittest.TestCase):
+    def test_one_broken_result_does_not_drop_the_others(self):
+        from toonkit import render
+        d = tempfile.mkdtemp()
+        prompt = os.path.join(d, "p.txt")
+        with open(prompt, "w") as f:
+            f.write("x")
+        registered = []
+
+        class Client(object):
+            calls = 0
+
+            def generate_image(self, prompt, resolution):
+                Client.calls += 1
+                if Client.calls == 2:
+                    return b"broken", {"provider": "grok"}
+                return FakeImage.png(), {"provider": "grok"}
+
+        jobs = [render.Job("job%d" % i, "j%d" % i, prompt, [], lambda path, origin, i=i: registered.append(i))
+                for i in range(3)]
+        done, failed = render.run(jobs, Client(), parallel=1, out=lambda m: None)
+        self.assertEqual(sorted(registered), [0, 2])
+        self.assertEqual(list(failed), ["job1"])
+
+
+class FakeImage(object):
+    @staticmethod
+    def png():
+        import base64
+        from fake_grok import png_b64
+        return base64.b64decode(png_b64((1080, 1350)))
 
 
 if __name__ == "__main__":

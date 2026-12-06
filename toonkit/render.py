@@ -71,14 +71,14 @@ def run(jobs, client, resolution="2k", retries=2, parallel=4, out=print):
             for job, future in futures:
                 try:
                     raw, meta = future.result()
-                except ToonError as e:
+                    path = os.path.join(tmp, "%s_try%d.png" % (job.slug, attempt + 1))
+                    info = imaging.fit_portrait(raw, path, crop=job.crop)
+                    origin = dict(meta, resolution=resolution, source_size=info["source_size"], cropped=info["cropped"])
+                    reason = job.register(path, origin)
+                except Exception as e:  # 한 건이 실패해도 나머지 결과는 등록한다(이미 비용이 든 결과다)
                     failed[job.label] = str(e)
                     out("%s: 생성 실패 — %s" % (job.label, e))
                     continue
-                path = os.path.join(tmp, "%s_try%d.png" % (job.slug, attempt + 1))
-                info = imaging.fit_portrait(raw, path, crop=job.crop)
-                origin = dict(meta, resolution=resolution, source_size=info["source_size"], cropped=info["cropped"])
-                reason = job.register(path, origin)
                 if not reason:
                     done.append(job.label)
                 elif attempt < retries:

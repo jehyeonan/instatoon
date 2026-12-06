@@ -135,11 +135,14 @@ class Client(object):
 
     def _first_image(self, res, endpoint):
         items = res.get("data") if isinstance(res, dict) else None
-        if not items:
+        if not isinstance(items, list) or not items or not isinstance(items[0], dict):
             raise ToonError("Grok 이미지 응답에 data 가 없습니다.")
         item = items[0]
         if item.get("b64_json"):
-            raw = base64.b64decode(item["b64_json"])
+            try:
+                raw = base64.b64decode(item["b64_json"], validate=True)
+            except (ValueError, TypeError):
+                raise ToonError("Grok 이미지 응답의 b64_json 이 올바른 base64 가 아닙니다.")
         elif item.get("url"):
             raw = self._download(item["url"])
         else:
