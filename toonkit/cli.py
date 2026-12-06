@@ -263,19 +263,27 @@ def cmd_prompt(a):
 def cmd_ingest(a):
     proj = Project.open(a.root)
     ep, n = norm_ep(a.ep), norm_page(a.page)
+    ingest_page(proj, ep, n, a.png, edit_of=a.edit_of)
+
+
+def ingest_page(proj, ep, n, png, edit_of=None, origin=None):
+    """생성 결과 PNG 를 n장의 새 버전으로 등록한다. (버전, rejected 사유 또는 None)
+
+    origin 은 생성 출처 정보(provider, model 등)로, 버전 기록과 ledger 에 함께 남긴다.
+    """
     sb = proj.load_storyboard(ep)
     lettering.sb_page(sb, n)
-    if not os.path.isfile(a.png):
-        raise ToonError("파일이 없습니다: %s" % a.png)
-    verify_image(a.png)
+    if not os.path.isfile(png):
+        raise ToonError("파일이 없습니다: %s" % png)
+    verify_image(png)
     pj = proj.page_json(ep, n)
     v = max([x["v"] for x in pj["versions"]] or [0]) + 1
-    kind = "edit" if a.edit_of else "new"
+    kind = "edit" if edit_of else "new"
     pd = proj.page_dir(ep, n)
     os.makedirs(pd, exist_ok=True)
     name = "gen_v%d.png" % v
     dest = os.path.join(pd, name)
-    shutil.copyfile(a.png, dest)
+    shutil.copyfile(png, dest)
     with Image.open(dest) as im:
         w, h = im.size
     r = w / float(h)
@@ -289,8 +297,10 @@ def cmd_ingest(a):
             if j.get("page") == n:
                 refs = [proj.store_path(x) for x in j.get("referenced_image_paths", [])]
                 pf = proj.store_path(j["prompt_file"]) if j.get("prompt_file") else None
-    ent = {"v": v, "file": name, "source": proj.store_path(a.png), "refs": refs, "prompt_file": pf,
-           "ts": now(), "kind": kind, "base": a.edit_of, "size": [w, h]}
+    ent = {"v": v, "file": name, "source": proj.store_path(png), "refs": refs, "prompt_file": pf,
+           "ts": now(), "kind": kind, "base": edit_of, "size": [w, h]}
+    if origin:
+        ent["origin"] = origin
     if reason:
         ent["rejected"] = True
         ent["reason"] = reason
@@ -301,11 +311,12 @@ def cmd_ingest(a):
         pj.pop("approved_at", None)
         pj["status"] = "generated"
     proj.save_page_json(ep, n, pj)
-    proj.log(ep=ep, page=n, version=v, kind=kind, ok=not reason, reason=reason)
+    proj.log(ep=ep, page=n, version=v, kind=kind, ok=not reason, reason=reason, **(origin or {}))
     if reason:
         out("경고: v%d 는 rejected 로 기록했습니다(파일은 보관). %s — 폐기하고 재생성하세요." % (v, reason))
     else:
         out("%d장 v%d 등록 (%dx%d). 채택 버전으로 지정했습니다." % (n, v, w, h))
+    return v, reason
 
 
 # ---------- grid / letter / qa / approve / export / status ----------
