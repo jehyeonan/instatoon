@@ -1,0 +1,18 @@
+# 변경 기록
+
+## 0.2.0 (2026-12-06)
+
+xAI Grok 연동을 추가했다. Codex image_gen 경로는 그대로 쓸 수 있다.
+
+- `toon render`, `toon character render`, `toon style render`: 프롬프트 파일과 참조 이미지를 Grok 이미지 API(/images/generations, /images/edits)로 보내고 결과를 4:5 로 맞춰 등록한다. 병렬 요청, 순차 등록, rejected 결과만 재생성, `--dry-run`, 이미 이미지가 있는 장 건너뛰기(`--force` 로 재생성).
+- `toon review`: Grok 비전 모델이 장 이미지와 캐릭터 시트를 보고 허용 밖 글자, 로고, 캐릭터 속성, 실존 인물, 시선, 여백, 풍선 가림을 판정한다. 결과는 review.json 과 `toon qa` 경고로 남고, 이미지가 바뀌면 무효가 된다.
+- `toon doctor`: 실행 환경과 Grok 설정 점검, `--online` 으로 모델 목록 조회.
+- 등록 기록(page.json, character.json, series.json 샘플, ledger.jsonl)에 생성 출처(provider, model, endpoint, generation_id, 크롭 여부)를 남긴다.
+- xai 클라이언트: 표준 라이브러리만 사용, 일시 오류 재시도(Retry-After 반영), 리다이렉트 차단, 원격 http 로 키 전송 거부, 키 비출력.
+- 투명 배경으로 온 생성 결과를 흰 바탕에 합성한다.
+- 문서: references/grok-guide.md, README.en.md, SKILL.md 의 Grok 경로, qa-checklist 의 Grok 검수.
+- 테스트: 가짜 Grok API 서버(tests/fake_grok.py) 기반 테스트, GitHub Actions(Python 3.9, 3.12).
+
+## 0.1.0 (2026-11-15)
+
+- 첫 공개 버전: 시리즈 기획, 그림체 프리셋, 캐릭터 시트, 포맷 16종, 콘티, Codex image_gen 연동, 식자, QA, 내보내기.
