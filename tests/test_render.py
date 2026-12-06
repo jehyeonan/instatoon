@@ -124,6 +124,16 @@ class PartialFailureTest(unittest.TestCase):
         self.assertEqual(sorted(registered), [0, 2])
         self.assertEqual(list(failed), ["job1"])
 
+    def test_too_many_refs_fail_before_any_request(self):
+        from toonkit import render
+        d = tempfile.mkdtemp()
+        prompt = os.path.join(d, "p.txt")
+        with open(prompt, "w") as f:
+            f.write("x")
+        ref = helpers.make_image(os.path.join(d, "r.png"))
+        job = render.Job("job", "j", prompt, [ref] * 6, lambda path, origin: None)
+        with self.assertRaises(render.ToonError):
+            render.run([job], object(), out=lambda m: None)
 
 class FakeImage(object):
     @staticmethod

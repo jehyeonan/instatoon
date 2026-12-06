@@ -10,6 +10,7 @@ import shutil
 import tempfile
 
 from . import imaging
+from .xai import MAX_EDIT_IMAGES
 from .util import ToonError
 
 
@@ -33,7 +34,8 @@ def describe(jobs, config, resolution):
     lines = ["Grok 요청 %d건 (model=%s, resolution=%s, base_url=%s, api_style=%s)"
              % (len(jobs), config.image_model, resolution, config.base_url, config.api_style)]
     for job in jobs:
-        lines.append("  %s: /images/%s, 참조 이미지 %d장, 프롬프트 %s" % (job.label, job.endpoint(), len(job.refs), job.prompt_file))
+        warn = " — 오류: 참조 이미지는 %d장까지" % MAX_EDIT_IMAGES if len(job.refs) > MAX_EDIT_IMAGES else ""
+        lines.append("  %s: /images/%s, 참조 이미지 %d장, 프롬프트 %s%s" % (job.label, job.endpoint(), len(job.refs), job.prompt_file, warn))
     return "\n".join(lines)
 
 
@@ -57,6 +59,9 @@ def run(jobs, client, resolution="2k", retries=2, parallel=4, out=print):
         for ref in job.refs:
             if not os.path.isfile(ref):
                 raise ToonError("%s: 참조 이미지가 없습니다: %s" % (job.label, ref))
+        if len(job.refs) > MAX_EDIT_IMAGES:
+            raise ToonError("%s: 참조 이미지가 %d장입니다. Grok 이미지 편집은 %d장까지 받습니다(요청 전 중단)."
+                            % (job.label, len(job.refs), MAX_EDIT_IMAGES))
     done, failed = [], {}
     pending = list(jobs)
     tmp = tempfile.mkdtemp(prefix="toon_grok_")
