@@ -63,6 +63,14 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("JSON", e)
 
+    def test_one_failed_page_keeps_the_other(self):
+        code, o, e, g = self.review(['{"issues": []}', "not json"], "--pages", "2,3", "--parallel", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("[ok] 2장", o)
+        self.assertIn("검수 실패 3장", o)
+        with open(os.path.join(self.root, "episodes/ep01/review.json"), encoding="utf-8") as f:
+            self.assertEqual(list(json.load(f)["pages"]), ["2"])
+
 
 if __name__ == "__main__":
     unittest.main()

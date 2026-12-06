@@ -106,9 +106,10 @@ def parse_issues(answer):
 def review_page(client, proj, ep, sb, n, stage):
     page = lettering.sb_page(sb, n)
     src, v = page_image(proj, ep, n, stage)
+    sha1 = file_hash(src)  # 호출 전에 계산해 판정과 이미지가 어긋나지 않게 한다
     sheets = [s for s in (proj.approved_sheet(c) for c in page.get("cast") or []) if s]
     answer = client.ask_about_images(build_question(proj, page, stage), [src] + sheets)
-    return {"page": n, "stage": stage, "version": v, "image": proj.store_path(src), "sha1": file_hash(src),
+    return {"page": n, "stage": stage, "version": v, "image": proj.store_path(src), "sha1": sha1,
             "issues": parse_issues(answer), "ts": now()}
 
 
@@ -122,16 +123,25 @@ def load(proj, ep):
 
 
 def run(proj, ep, sb, pages, client, stage, parallel=4):
-    """pages 를 병렬로 검수하고 review.json 에 장·단계별로 덮어쓴다. 검수 결과 목록을 돌려준다."""
+    """pages 를 병렬로 검수하고 성공한 장만 review.json 에 장·단계별로 덮어쓴다. (결과 목록, {장: 실패 사유})"""
+    def one(n):
+        try:
+            return review_page(client, proj, ep, sb, n, stage), None
+        except Exception as e:  # 한 장이 실패해도 다른 장의 판정은 남긴다
+            return None, (n, str(e))
+
     workers = max(1, min(parallel, len(pages)))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(lambda n: review_page(client, proj, ep, sb, n, stage), pages))
+        outcomes = list(pool.map(one, pages))
+    results = [r for r, _ in outcomes if r]
+    failed = dict(f for _, f in outcomes if f)
     data = load(proj, ep)
     data["model"] = client.config.vision_model
     for r in results:
         data["pages"].setdefault(str(r["page"]), {})[stage] = r
-    write_json(review_path(proj, ep), data)
-    return results
+    if results:
+        write_json(review_path(proj, ep), data)
+    return results, failed
 
 
 def current_issues(proj, ep, n):

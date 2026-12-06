@@ -389,7 +389,7 @@ def cmd_review(a):
     ep = norm_ep(a.ep)
     sb, _ = proj.valid_storyboard(ep)
     config = xai.Config.from_env(vision_model=a.model)
-    results = review.run(proj, ep, sb, pages_arg(a.pages, sb), xai.Client(config), a.stage, parallel=a.parallel)
+    results, failed = review.run(proj, ep, sb, pages_arg(a.pages, sb), xai.Client(config), a.stage, parallel=a.parallel)
     errors = 0
     for r in results:
         mark = "ok" if not r["issues"] else "문제 %d" % len(r["issues"])
@@ -398,8 +398,12 @@ def cmd_review(a):
             errors += it["severity"] == "error"
             out("    %s %s: %s" % ("오류" if it["severity"] == "error" else "경고", it["type"], it["detail"]))
     out("Grok 검수(%s): %d장, 오류 %d. 결과: %s" % (config.vision_model, len(results), errors, review.review_path(proj, ep)))
+    for n, reason in sorted(failed.items()):
+        out("검수 실패 %d장: %s" % (n, reason))
     out("Grok 판정은 참고용입니다. 지적된 장은 view_image 로 직접 확인하세요.")
-    if errors:
+    if failed and not results:
+        raise ToonError("모든 장의 검수가 실패했습니다. " + " / ".join("%d장: %s" % kv for kv in sorted(failed.items())))
+    if errors or failed:
         sys.exit(1)
 
 
