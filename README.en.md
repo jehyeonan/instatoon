@@ -2,7 +2,7 @@
 
 ![Example EP.1](examples/yunseo/ep01_preview.jpg)
 
-*Example episode made with the Codex image_gen path.*
+*Example episode made with the Grok path: art by grok-imagine-image-2.0, checked by Grok vision, lettered by toon.*
 
 [한국어](README.md)
 
@@ -83,7 +83,7 @@ Grok tests run against a local fake API server (`tests/fake_grok.py`) that check
 ## Limitations
 
 - Verification status: Grok vision review and Grok image generation/editing (grok-imagine-image-2.0, through an OpenAI-compatible xAI image relay) were run against the live models. The direct api.x.ai request shape follows the xAI docs and is tested against a local fake server.
-- In one of five live page generations, an edit that used the character sheet as reference copied the sheet's expression and prop rows into the page. `toon review` flagged it and a re-render fixed it.
+- In one of thirteen live page generations, an edit that used the character sheet as reference copied the sheet's expression and prop rows into the page. `toon review` flagged it and a re-render fixed it.
 - Grok vision review is a model judgment, so it only produces warnings. A human still looks at every lettered page before approval.
 - Character consistency across pages and strict text-free output from image models are not guaranteed. That is why the review step exists.
 - Balloon placement is chosen by the agent from a coordinate grid. There is no automatic face avoidance.

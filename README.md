@@ -2,7 +2,7 @@
 
 ![예제 EP.1](examples/yunseo/ep01_preview.jpg)
 
-*Codex image_gen 경로로 만든 예제*
+*Grok 경로로 만든 예제: 그림은 grok-imagine-image-2.0, 검수는 Grok 비전, 글자는 toon 식자*
 
 [English](README.en.md)
 
@@ -122,8 +122,8 @@ export 는 모든 장을 검증하고 out.tmp 에 다 만든 뒤에만 out/ 으�
 examples/yunseo 는 가상의 예시 시리즈 「윤서 대리의 퇴근 후 3시간」이다. 29세 마케팅 대리 윤서가 퇴근 후 자기 관리·쇼핑·취미에서 겪는 공감 에피소드로, 인스타그램에서 SNS 구매 경험이 가장 높은 20~30대 여성 직장인을 독자로 가정했다. 뷰티·패션·영양제처럼 협찬·공구로 이어지기 쉬운 소재가 자연스럽게 나오도록 잡았다.
 
 - series.json, characters/yunseo/character.json, EP.1 「월급날 장바구니에 제일 먼저 담는 것 TOP 3」의 episode.json·storyboard.json·장별 letter.json
-- sheet_preview.jpg: 이 스킬로 만든 캐릭터 시트 축소본
-- ep01_preview.jpg: 이 스킬로 끝까지 만든 EP.1 8장 미리보기
+- sheet_preview.jpg: Grok 경로(`toon character render`)로 만든 캐릭터 시트 축소본
+- ep01_preview.jpg: Grok 경로(`toon render` → `toon review` → `toon letter` → `toon export`)로 끝까지 만든 EP.1 8장 미리보기
 
 예제로 시작하려면 폴더를 작업 위치에 복사하고, 캐릭터 시트를 생성해 `toon character ingest yunseo <png>` → `toon character approve yunseo` 한 뒤 `toon prompt 1` 부터 진행한다. 예제 콘티의 장면 문구가 그림 여백을 지정하므로 예제 letter.json 은 새로 생성한 그림에서는 위치를 다시 잡아야 할 수 있다.
 
