@@ -83,7 +83,7 @@ Codex 에서 "인스타툰 만들자"처럼 말하면 SKILL.md 의 절차를 따
 | episode new [--n N] [--format F] [--pillar ID] | 에피소드 폴더, episode.json, 포맷의 장별 역할을 담은 storyboard.json 틀(없는 포맷은 거부). --format 생략 시 승인된 기획의 format_mix 첫째, 없으면 ranking. 포맷이 format_mix 밖이면 경고 |
 | prompt <ep> [--pages 2,5] [--no-sheets] | 콘티 검증 후 장별 prompt_vN.txt, jobs.json 출력 |
 | ingest <ep> <page> <png> [--edit-of N] | 새 버전 등록(가로 등 비율 불량은 rejected 기록) |
-| render <ep> [--pages 2,5] [--dry-run] [--resolution 1k\|1.5k\|2k] [--model M] [--retries N] [--parallel N] | jobs.json 의 장별 프롬프트를 Grok 으로 생성해 4:5 로 맞춰 등록(시트가 있으면 /images/edits) |
+| render <ep> [--pages 2,5] [--force] [--dry-run] [--resolution 1k\|1.5k\|2k] [--model M] [--retries N] [--parallel N] | jobs.json 의 장별 프롬프트를 Grok 으로 생성해 4:5 로 맞춰 등록(시트가 있으면 /images/edits). --pages 가 없으면 이미지가 있는 장은 건너뛰고, --force 는 전부 다시 생성 |
 | character render <id> [--no-style] [--dry-run ...] | 최신 시트 프롬프트를 Grok 으로 생성해 시트 버전으로 등록(승인된 그림체 샘플을 참조) |
 | style render [--no-plan] [--dry-run ...] | 최근 style prompt 의 샘플 프롬프트(프리셋별)를 Grok 으로 생성해 등록 |
 | review <ep> [--pages] [--stage gen\|lettered] [--model M] | Grok 비전 검수, review.json 기록. 오류 판정이 있으면 종료코드 1. 결과는 qa 경고로 이어짐 |

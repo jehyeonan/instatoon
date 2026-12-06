@@ -41,18 +41,21 @@ The key is never printed or written to disk.
 ## Quick start (Grok path)
 
     toon init mytoon --title "My Series" && cd mytoon
-    toon plan set --purpose growth --premise "one-line pitch" --kpi shares --format-mix anecdote,comparison
-    toon plan pillar add "pillar" --share 100 && toon plan approve
+    toon plan set --purpose growth --premise "one-line pitch" --who "office workers in their 20s" \
+                  --kpi shares --format-mix anecdote,comparison
+    toon plan pillar add work --share 40 && toon plan pillar add money --share 30 && toon plan pillar add hobby --share 30
+    toon plan approve                                   # needs an audience and 3-5 pillars
     toon style prompt --presets bw_manga,doodle,chibi
     toon style render --dry-run && toon style render     # 3 style samples
     toon style approve --version 1
     toon character add hero --name Hero --role main      # fill lock_prompt / check_attributes
     toon character prompt hero && toon character render hero && toon character approve hero
     toon episode new --format ranking                   # then write storyboard.json
-    toon prompt 1 && toon render 1                      # all pages, 4 requests in parallel
+    toon prompt 1 && toon render 1                      # pages without an image yet, 4 requests in parallel
     toon review 1                                       # Grok vision QA
     toon letter 1 && toon review 1 --stage lettered && toon qa 1
-    toon approve 1 2 ...  &&  toon export 1
+    toon approve 1 <page>                               # for every page, after a human look
+    toon export 1
 
 In practice the agent drives these commands and stops at each approval gate described in SKILL.md.
 
@@ -62,13 +65,14 @@ In practice the agent drives these commands and stops at each approval gate desc
 - Transparent results are flattened onto white.
 - Requests run in parallel (`--parallel`, default 4). Registration runs one at a time under the series lock, so version numbers never collide. Transient errors (408/409/429/5xx, connection failures) are retried with backoff.
 - Every Grok version records provider, model, endpoint, generation id, resolution, source size and whether it was cropped, in `page.json` and `ledger.jsonl`.
+- Without `--pages`, pages that already have a usable image are skipped so approved pages are not regenerated. Use `--pages` or `--force` to redo them.
 - `--dry-run` prints the requests (endpoint, number of reference images, prompt file) without calling the API.
 
 Details and sources: [references/grok-guide.md](references/grok-guide.md).
 
 ## Tests
 
-    python -m unittest              # 180+ tests, no network
+    python -m unittest              # 170+ tests, no network
     python tests/e2e_example.py     # example episode end to end with placeholder images
 
 Grok tests run against a local fake API server (`tests/fake_grok.py`) that checks request shape, retries, cropping, regeneration and review invalidation. CI runs on Python 3.9 and 3.12.
