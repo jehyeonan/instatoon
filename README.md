@@ -2,7 +2,14 @@
 
 ![예제 EP.1](examples/yunseo/ep01_preview.jpg)
 
-연재 인스타툰을 Codex 안에서 만드는 스킬 패키지. 시리즈 기획 승인 → 그림체 구성 → 캐릭터 시트 승인 → 주제 선택 → 콘티 → Codex 내장 이미지 생성(글자 없는 그림) → 말풍선·표지·엔딩 식자 → QA → 1080x1350 내보내기. 웹앱, API 키, 비용 계산은 없다.
+[English](README.en.md)
+
+연재 인스타툰을 Codex 나 Grok Build 안에서 만드는 스킬 패키지. 시리즈 기획 승인 → 그림체 구성 → 캐릭터 시트 승인 → 주제 선택 → 콘티 → 이미지 생성(글자 없는 그림) → Grok 비전 검수 → 말풍선·표지·엔딩 식자 → QA → 1080x1350 내보내기.
+
+이미지는 두 경로로 만든다.
+
+- **Codex 경로**: Codex 내장 이미지 생성(image_gen). API 키가 필요 없다.
+- **Grok 경로**: `toon render` 가 같은 프롬프트와 캐릭터 시트를 xAI Grok 이미지 API(grok-imagine-image-2.0)로 보내 결과를 바로 등록한다. `toon review` 는 Grok 비전 모델로 그림 속 글자, 로고, 캐릭터 속성, 풍선 가림을 검수한다. XAI_API_KEY 가 필요하다. 자세한 내용은 [grok-guide](references/grok-guide.md).
 
 ## 설치
 
@@ -10,7 +17,12 @@
 
 또는 Releases 의 zip 을 받아 압축을 풀면 instatoon/ 폴더가 나온다. 그 폴더를 ~/.codex/skills/ 아래에 둔다.
 
-설치 뒤 Codex 를 새로 열면 스킬 목록에 instatoon 이 보인다. 이미지 생성은 Codex 내장 이미지 생성 기능을 쓰므로 API 키가 필요 없다.
+설치 뒤 Codex 를 새로 열면 스킬 목록에 instatoon 이 보인다. Codex 경로는 API 키가 필요 없다.
+
+Grok Build 도 `~/.codex/skills/` 의 스킬을 읽으므로 같은 위치에 두면 된다([Grok 스킬 안내](https://grok.com/help/customization/skills)). Grok 경로를 쓰려면 키를 설정하고 점검한다.
+
+    export XAI_API_KEY=...            # https://console.x.ai
+    toon doctor --online
 
 Python 3.9 이상, bash 필요. `scripts/toon` 은 uv 가 있으면 `uv run --no-project --quiet --with pillow` 로 실행한다. uv 가 없으면 `${XDG_CACHE_HOME:-$HOME/.cache}/instatoon/venv` 에 venv 를 만들고, 실행할 때마다 `import PIL` 을 확인해 실패하면 Pillow 를 다시 설치한다(첫 실행에 네트워크 필요). python3 가 3.9 미만이면 안내하고 종료한다. 데이터는 스킬 폴더가 아닌 작업 폴더(시리즈 루트)에 쌓인다.
 
@@ -37,7 +49,10 @@ Codex 에서 "인스타툰 만들자"처럼 말하면 SKILL.md 의 절차를 따
     toon episode new
     # storyboard.json 작성
     toon prompt 1                 # 장별 프롬프트 + jobs.json
-    toon ingest 1 2 gen.png       # image_gen 결과 등록
+    toon ingest 1 2 gen.png       # image_gen 결과 등록 (Codex 경로)
+    toon render 1 --dry-run       # Grok 경로: 보낼 요청 확인
+    toon render 1                 # Grok 으로 장별 생성 + 등록
+    toon review 1                 # Grok 비전 검수
     toon grid 1 2                 # 좌표 격자
     # letter.json 작성
     toon letter 1 && toon qa 1
@@ -68,6 +83,11 @@ Codex 에서 "인스타툰 만들자"처럼 말하면 SKILL.md 의 절차를 따
 | episode new [--n N] [--format F] [--pillar ID] | 에피소드 폴더, episode.json, 포맷의 장별 역할을 담은 storyboard.json 틀(없는 포맷은 거부). --format 생략 시 승인된 기획의 format_mix 첫째, 없으면 ranking. 포맷이 format_mix 밖이면 경고 |
 | prompt <ep> [--pages 2,5] [--no-sheets] | 콘티 검증 후 장별 prompt_vN.txt, jobs.json 출력 |
 | ingest <ep> <page> <png> [--edit-of N] | 새 버전 등록(가로 등 비율 불량은 rejected 기록) |
+| render <ep> [--pages 2,5] [--dry-run] [--resolution 1k\|1.5k\|2k] [--model M] [--retries N] [--parallel N] | jobs.json 의 장별 프롬프트를 Grok 으로 생성해 4:5 로 맞춰 등록(시트가 있으면 /images/edits) |
+| character render <id> [--no-style] [--dry-run ...] | 최신 시트 프롬프트를 Grok 으로 생성해 시트 버전으로 등록(승인된 그림체 샘플을 참조) |
+| style render [--no-plan] [--dry-run ...] | 최근 style prompt 의 샘플 프롬프트(프리셋별)를 Grok 으로 생성해 등록 |
+| review <ep> [--pages] [--stage gen\|lettered] [--model M] | Grok 비전 검수, review.json 기록. 오류 판정이 있으면 종료코드 1. 결과는 qa 경고로 이어짐 |
+| doctor [--online] | Python·Pillow·글꼴·Grok 설정 점검, --online 은 모델 목록 조회 |
 | grid <ep> <page> | 10% 격자 + 좌표 라벨 grid.png |
 | letter <ep> [--pages] | letter.json 으로 lettered.png (표지·엔딩 자동 문구) |
 | qa <ep> | 자동 검사 + 시각 점검 목록, qa.json (기둥 미지정, 기획의 금지어 경고 포함) |
@@ -93,6 +113,8 @@ export 는 모든 장을 검증하고 out.tmp 에 다 만든 뒤에만 out/ 으�
     python -m unittest                       # 스킬 폴더에서
     python tests/e2e_example.py              # 생성 없이 예제 E2E (결과 /tmp/instatoon_e2e)
 
+Grok 관련 테스트는 로컬 가짜 API 서버(tests/fake_grok.py)를 띄워 요청 형식, 재시도, 4:5 크롭, 재생성, 검수 결과의 무효화를 확인한다. 키나 네트워크가 필요 없다.
+
 ## 예제 시리즈
 
 examples/yunseo 는 가상의 예시 시리즈 「윤서 대리의 퇴근 후 3시간」이다. 29세 마케팅 대리 윤서가 퇴근 후 자기 관리·쇼핑·취미에서 겪는 공감 에피소드로, 인스타그램에서 SNS 구매 경험이 가장 높은 20~30대 여성 직장인을 독자로 가정했다. 뷰티·패션·영양제처럼 협찬·공구로 이어지기 쉬운 소재가 자연스럽게 나오도록 잡았다.
@@ -106,8 +128,10 @@ examples/yunseo 는 가상의 예시 시리즈 「윤서 대리의 퇴근 후 3�
 ## 알려진 한계
 
 - 자동 QA 는 그림 내용(캐릭터 속성, 로고, 목록 밖 글자, 실존 인물, 풍선이 얼굴을 가리는지)을 보지 못한다. view_image 로 직접 확인해야 한다.
+- `toon review`(Grok 비전 검수)가 이 항목들을 먼저 거르지만 모델 판정이라 경고로만 쓴다. 사람의 확인을 대신하지 않는다.
 - 풍선 위치는 에이전트가 격자 이미지를 보고 정한다. 자동 얼굴 회피는 없다.
-- 이미지 생성은 에이전트가 image_gen 을 호출하는 방식이라 이 패키지의 명령만으로는 생성되지 않는다. ledger 는 ingest 시점 기록이다.
+- Codex 경로는 에이전트가 image_gen 을 호출하는 방식이라 이 패키지의 명령만으로는 생성되지 않는다. Grok 경로(`toon render`)는 명령만으로 생성된다. ledger 는 등록 시점 기록이고, Grok 생성분은 provider·model·generation_id 를 함께 남긴다.
+- xAI 이미지 API 는 4:5 비율을 지원하지 않아 3:4 로 받아 위아래를 약 6% 자른다. 장면 문구에서 위아래 끝에 중요한 것을 두지 않는다.
 - 한국어 줄바꿈은 공백(어절) 기준이다. 금칙 처리는 없다.
 
 
