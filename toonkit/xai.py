@@ -6,6 +6,7 @@
 - INSTATOON_GROK_API_STYLE: 요청 형식. xai(기본) 또는 openai(OpenAI 호환 프록시).
 - INSTATOON_GROK_IMAGE_MODEL, INSTATOON_GROK_VISION_MODEL: 모델 이름.
 """
+import base64
 import json
 import os
 import time
@@ -19,6 +20,11 @@ DEFAULT_IMAGE_MODEL = "grok-imagine-image-2.0"
 DEFAULT_VISION_MODEL = "grok-4.7"
 API_STYLES = ("xai", "openai")
 RETRY_STATUS = (408, 409, 429, 500, 502, 503, 504)
+# xAI 이미지 API 는 4:5 를 지원하지 않는다. 가장 가까운 세로 비율로 받고 imaging.fit_portrait 로 4:5 에 맞춘다.
+PORTRAIT_ASPECT = "3:4"
+RESOLUTIONS = ("1k", "1.5k", "2k")
+MAX_EDIT_IMAGES = 5
+MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
 
 class Config(object):
@@ -93,6 +99,63 @@ class Client(object):
             if attempt < self.config.attempts:
                 self.sleep(2 * attempt)
         raise ToonError("Grok API %s %s 실패: %s" % (method, path, last))
+
+    def _image_ref(self, path):
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in MIME:
+            raise ToonError("참조 이미지는 PNG 또는 JPEG 여야 합니다: %s" % path)
+        with open(path, "rb") as f:
+            uri = "data:%s;base64,%s" % (MIME[ext], base64.b64encode(f.read()).decode("ascii"))
+        if self.config.api_style == "openai":
+            return {"image_url": uri}
+        return {"url": uri, "type": "image_url"}
+
+    def _image_body(self, prompt, resolution):
+        if resolution not in RESOLUTIONS:
+            raise ToonError("resolution 은 %s 중 하나여야 합니다: %s" % (", ".join(RESOLUTIONS), resolution))
+        return {"model": self.config.image_model, "prompt": prompt, "n": 1, "aspect_ratio": PORTRAIT_ASPECT,
+                "resolution": resolution, "response_format": "b64_json"}
+
+    def generate_image(self, prompt, resolution="2k"):
+        """프롬프트만으로 세로 이미지 1장을 만든다. (PNG 바이트, 메타 정보)"""
+        res = self.call("POST", "/images/generations", self._image_body(prompt, resolution))
+        return self._first_image(res, "generations")
+
+    def edit_image(self, prompt, image_paths, resolution="2k"):
+        """참조 이미지(캐릭터 시트, 그림체 샘플)를 붙여 새 이미지 1장을 만든다. (PNG 바이트, 메타 정보)"""
+        if not image_paths:
+            raise ToonError("edit_image 에는 참조 이미지가 1장 이상 필요합니다.")
+        if len(image_paths) > MAX_EDIT_IMAGES:
+            raise ToonError("Grok 이미지 편집은 참조 이미지를 %d장까지 받습니다(%d장 요청). 등장인물을 줄이세요."
+                            % (MAX_EDIT_IMAGES, len(image_paths)))
+        body = self._image_body(prompt, resolution)
+        body["images"] = [self._image_ref(p) for p in image_paths]
+        res = self.call("POST", "/images/edits", body)
+        return self._first_image(res, "edits")
+
+    def _first_image(self, res, endpoint):
+        items = res.get("data") if isinstance(res, dict) else None
+        if not items:
+            raise ToonError("Grok 이미지 응답에 data 가 없습니다.")
+        item = items[0]
+        if item.get("b64_json"):
+            raw = base64.b64decode(item["b64_json"])
+        elif item.get("url"):
+            raw = self._download(item["url"])
+        else:
+            raise ToonError("Grok 이미지 응답에 b64_json 도 url 도 없습니다.")
+        meta = {"provider": "grok", "endpoint": endpoint, "model": res.get("model") or self.config.image_model}
+        for key in ("generation_id", "revised_prompt"):
+            if item.get(key):
+                meta[key] = item[key]
+        return raw, meta
+
+    def _download(self, url):
+        try:
+            with urllib.request.urlopen(url, timeout=self.config.timeout) as r:
+                return r.read()
+        except (urllib.error.URLError, OSError) as e:
+            raise ToonError("Grok 이미지 다운로드 실패: %s" % getattr(e, "reason", e))
 
 
 def _error_message(e):
