@@ -77,7 +77,7 @@ def _sample(st, version):
     return None
 
 
-def _refs_abs(proj):
+def refs_abs(proj):
     return [os.path.abspath(proj.resolve(r)) for r in ensure_style(proj.series)["references"]]
 
 
@@ -161,7 +161,7 @@ def cmd_prompt(proj, a):
             raise ToonError("그림체가 비어 있습니다. toon style set --preset/--bible 로 먼저 정하세요.")
         targets.append((st.get("preset"), bible))
     scene = a.scene or DEFAULT_SCENE
-    refs = _refs_abs(proj)
+    refs = refs_abs(proj)
     d = style_dir(proj)
     os.makedirs(d, exist_ok=True)
     have = [int(m.group(1)) for f in glob.glob(os.path.join(d, "sample_prompt_v*.txt"))
@@ -178,20 +178,27 @@ def cmd_prompt(proj, a):
 
 
 def cmd_ingest(proj, a):
+    ingest_sample(proj, a.png, a.preset)
+
+
+def ingest_sample(proj, png, preset=None, origin=None):
+    """그림체 샘플을 새 버전으로 등록한다. rejected 사유(없으면 None)를 돌려준다."""
     st = ensure_style(proj.series)
-    if not os.path.isfile(a.png):
-        raise ToonError("파일이 없습니다: %s" % a.png)
-    if a.preset and not get_preset(a.preset):
-        raise ToonError("없는 프리셋입니다: %s" % a.preset)
-    verify_image(a.png)
+    if not os.path.isfile(png):
+        raise ToonError("파일이 없습니다: %s" % png)
+    if preset and not get_preset(preset):
+        raise ToonError("없는 프리셋입니다: %s" % preset)
+    verify_image(png)
     v = max([s["version"] for s in st["samples"]] or [0]) + 1
     os.makedirs(style_dir(proj), exist_ok=True)
     dest = os.path.join(style_dir(proj), "sample_v%d.png" % v)
-    with Image.open(a.png) as im:
+    with Image.open(png) as im:
         w, h = im.size
         im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB").save(dest, "PNG")
     r = w / float(h)
-    ent = {"version": v, "file": proj.store_path(dest), "preset": a.preset, "rejected": False, "size": [w, h], "ts": now()}
+    ent = {"version": v, "file": proj.store_path(dest), "preset": preset, "rejected": False, "size": [w, h], "ts": now()}
+    if origin:
+        ent["origin"] = origin
     if not (RATIO_MIN <= r <= RATIO_MAX):
         ent["rejected"] = True
         ent["reason"] = "비율 %.3f (%dx%d): 세로 4:5(%.2f~%.2f)가 아님" % (r, w, h, RATIO_MIN, RATIO_MAX)
@@ -201,6 +208,20 @@ def cmd_ingest(proj, a):
         out("경고: 샘플 v%d 는 rejected 로 기록했습니다(파일은 보관). %s — 다시 생성하세요." % (v, ent["reason"]))
     else:
         out("샘플 v%d 등록: %s (승인하려면 toon style approve --version %d)" % (v, ent["file"], v))
+    return ent.get("reason")
+
+
+def latest_sample_jobs(proj):
+    """가장 최근 toon style prompt 가 만든 샘플 프롬프트들. [(preset 또는 None, 경로)]"""
+    d = style_dir(proj)
+    found = {}
+    for f in glob.glob(os.path.join(d, "sample_prompt_v*.txt")):
+        m = re.match(r"sample_prompt_v(\d+)(?:_(.+))?\.txt$", os.path.basename(f))
+        if m:
+            found.setdefault(int(m.group(1)), []).append((m.group(2), f))
+    if not found:
+        raise ToonError("샘플 프롬프트가 없습니다. toon style prompt 를 먼저 실행하세요.")
+    return sorted(found[max(found)], key=lambda x: x[1])
 
 
 def cmd_approve(proj, a):

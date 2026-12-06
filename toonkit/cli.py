@@ -109,8 +109,15 @@ def sheet_job(proj, path):
 
 def cmd_style(a):
     proj = Project.open(a.root)
-    if a.sc in ("prompt", "ingest"):
+    if a.sc in ("prompt", "ingest", "render"):
         require_plan(proj, a.no_plan)
+    if a.sc == "render":
+        refs = stylecmd.refs_abs(proj)
+        jobs = [render.Job("그림체 샘플 %s" % (preset or "직접 작성"), "style_%s" % (preset or "custom"), path, refs,
+                           lambda png, origin, preset=preset: stylecmd.ingest_sample(proj, png, preset, origin=origin))
+                for preset, path in stylecmd.latest_sample_jobs(proj)]
+        run_render(a, jobs)
+        return
     stylecmd.run(proj, a)
 
 
@@ -539,6 +546,8 @@ def build_parser():
     rs.add_parser("list", parents=[common])
     x = ss.add_parser("prompt", parents=[common]); x.add_argument("--presets"); x.add_argument("--scene"); x.add_argument("--no-plan", action="store_true")
     x = ss.add_parser("ingest", parents=[common]); x.add_argument("png"); x.add_argument("--preset"); x.add_argument("--no-plan", action="store_true")
+    x = ss.add_parser("render", parents=[common, grok], help="최근 toon style prompt 의 샘플 프롬프트를 Grok 으로 생성해 바로 등록")
+    x.add_argument("--no-plan", action="store_true")
     x = ss.add_parser("approve", parents=[common]); x.add_argument("--version", type=int)
     s.set_defaults(fn=cmd_style)
     s = sp.add_parser("plan", parents=[common]); ps = s.add_subparsers(dest="pl"); ps.required = True
