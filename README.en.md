@@ -1,0 +1,84 @@
+# instatoon
+
+![Example EP.1](examples/yunseo/ep01_preview.jpg)
+
+[한국어](README.md)
+
+instatoon is an agent skill plus a small CLI (`toon`) for producing serialized Korean Instagram webtoons: 4:5 vertical carousel comics exported at 1080x1350. It runs inside Codex or Grok Build. The agent follows SKILL.md, and the CLI holds the state, versions, lettering and checks.
+
+The pipeline: series plan approval → art style → character sheet approval → topic → storyboard → text-free image generation → Grok vision review → speech-bubble, cover and ending lettering (Pillow) → automated QA → export.
+
+## Why Grok
+
+Image models are unreliable at two things a comic needs: lettering, and seeing their own output. instatoon splits the work.
+
+- **Grok Imagine draws, the CLI letters.** Every prompt asks for a text-free page with empty space for balloons. `toon render` sends the page prompt plus the approved character sheets to `/v1/images/edits` (up to five references), crops the 3:4 result to 4:5, and registers it as a new version. Korean dialogue is then typeset with real fonts, so it is never misspelled by the image model.
+- **Grok vision checks what code cannot.** `toon review` shows each page and the character sheets to a Grok vision model with a checklist built from the storyboard: stray text outside the allowed list, logos, character attributes, real-person likeness, gaze/screen direction, balloon space, and, after lettering, balloons covering faces. Findings land in `review.json` and surface as `toon qa` warnings only while the reviewed image is still the current one.
+
+Both paths share the same prompt files, version history and approval gates as the Codex image_gen path, so you can mix them inside one episode.
+
+## Install
+
+    git clone https://github.com/jehyeonan/instatoon.git ~/.codex/skills/instatoon
+
+Codex and Grok Build both read skills from `~/.codex/skills/` ([Grok skills docs](https://grok.com/help/customization/skills)). Requirements: Python 3.9+, bash. `scripts/toon` uses `uv` when available, otherwise it creates a cached venv with Pillow.
+
+For the Grok path:
+
+    export XAI_API_KEY=...          # https://console.x.ai
+    toon doctor --online            # checks Python, Pillow, fonts, config and model list
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| XAI_API_KEY | — | xAI API key (required for api.x.ai) |
+| XAI_BASE_URL | https://api.x.ai/v1 | point at an OpenAI-compatible proxy if needed |
+| INSTATOON_GROK_API_STYLE | xai | reference image shape for edits: `xai` or `openai` |
+| INSTATOON_GROK_IMAGE_MODEL | grok-imagine-image-2.0 | image model |
+| INSTATOON_GROK_VISION_MODEL | grok-4.7 | vision model for `toon review` |
+
+The key is never printed or written to disk.
+
+## Quick start (Grok path)
+
+    toon init mytoon --title "My Series" && cd mytoon
+    toon plan set --purpose growth --premise "one-line pitch" --kpi shares --format-mix anecdote,comparison
+    toon plan pillar add "pillar" --share 100 && toon plan approve
+    toon style prompt --presets bw_manga,doodle,chibi
+    toon style render --dry-run && toon style render     # 3 style samples
+    toon style approve --version 1
+    toon character add hero --name Hero --role main      # fill lock_prompt / check_attributes
+    toon character prompt hero && toon character render hero && toon character approve hero
+    toon episode new --format ranking                   # then write storyboard.json
+    toon prompt 1 && toon render 1                      # all pages, 4 requests in parallel
+    toon review 1                                       # Grok vision QA
+    toon letter 1 && toon review 1 --stage lettered && toon qa 1
+    toon approve 1 2 ...  &&  toon export 1
+
+In practice the agent drives these commands and stops at each approval gate described in SKILL.md.
+
+## How rendering works
+
+- Requests use `aspect_ratio: "3:4"` and `response_format: "b64_json"`. xAI does not offer 4:5, so portrait results between 0.60 and 0.90 are center-cropped to 4:5 (about 6% of the height for 3:4). Landscape or square results are recorded as rejected and regenerated (`--retries`, default 2).
+- Transparent results are flattened onto white.
+- Requests run in parallel (`--parallel`, default 4). Registration runs one at a time under the series lock, so version numbers never collide. Transient errors (408/409/429/5xx, connection failures) are retried with backoff.
+- Every Grok version records provider, model, endpoint, generation id, resolution, source size and whether it was cropped, in `page.json` and `ledger.jsonl`.
+- `--dry-run` prints the requests (endpoint, number of reference images, prompt file) without calling the API.
+
+Details and sources: [references/grok-guide.md](references/grok-guide.md).
+
+## Tests
+
+    python -m unittest              # 180+ tests, no network
+    python tests/e2e_example.py     # example episode end to end with placeholder images
+
+Grok tests run against a local fake API server (`tests/fake_grok.py`) that checks request shape, retries, cropping, regeneration and review invalidation. CI runs on Python 3.9 and 3.12.
+
+## Limitations
+
+- Grok vision review is a model judgment, so it only produces warnings. A human still looks at every lettered page before approval.
+- Character consistency across pages and strict text-free output from image models are not guaranteed. That is why the review step exists.
+- Balloon placement is chosen by the agent from a coordinate grid. There is no automatic face avoidance.
+
+## License
+
+Code and docs: MIT. Fonts in `fonts/` (Pretendard, Nanum Pen Script): SIL Open Font License 1.1 (see LICENSES.md).
