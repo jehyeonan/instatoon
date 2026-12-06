@@ -550,7 +550,8 @@ def cmd_status(a):
         gens = [r for r in rows if r.get("ep") == ep and r.get("kind") in ("new", "edit")]
         pages_with = len(set(r["page"] for r in gens))
         rate = (len(gens) - pages_with) / float(len(gens)) if gens else 0.0
-        out("EP.%d: 생성 %d회, 재생성률 %.0f%%" % (ep, len(gens), rate * 100))
+        grok_count = len([r for r in gens if r.get("provider") == "grok"])
+        out("EP.%d: 생성 %d회(Grok %d회), 재생성률 %.0f%%" % (ep, len(gens), grok_count, rate * 100))
         for p in sorted(sb["pages"], key=lambda p: p["n"]):
             n = p["n"]
             pj = proj.page_json(ep, n)
