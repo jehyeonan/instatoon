@@ -141,17 +141,16 @@ def cmd_character(a):
         out("%s %s" % ("새 파일" if new else "변경 없음(기존 파일)", p))
         sheet_job(proj, p)
     elif a.cc == "ingest":
-        c = proj.load_char(a.id)
-        if not os.path.isfile(a.png):
-            raise ToonError("파일이 없습니다: %s" % a.png)
-        verify_image(a.png)
-        v = max([s["version"] for s in c.get("sheets", [])] or [0]) + 1
-        name = "sheet_v%d.png" % v
-        shutil.copyfile(a.png, os.path.join(proj.char_dir(a.id), name))
-        c.setdefault("sheets", []).append({"version": v, "file": name, "source": proj.store_path(a.png), "ts": now()})
-        proj.save_char(a.id, c)
-        proj.log(ep=None, page=None, version=v, kind="sheet", character=a.id, ok=True)
-        out("시트 v%d 등록: %s (승인하려면 toon character approve %s)" % (v, name, a.id))
+        ingest_sheet(proj, a.id, a.png)
+    elif a.cc == "render":
+        proj.load_char(a.id)
+        require_style(proj, a.no_style)
+        path = prompts.latest_version_file(proj.char_dir(a.id), "sheet_prompt", "txt")
+        if not path:
+            raise ToonError("시트 프롬프트가 없습니다. toon character prompt %s 를 먼저 실행하세요." % a.id)
+        job = render.Job("%s 시트" % a.id, "sheet_%s" % a.id, path, prompts.sheet_refs(proj),
+                         lambda png, origin: ingest_sheet(proj, a.id, png, origin=origin), crop=False)
+        run_render(a, [job])
     elif a.cc == "approve":
         c = proj.load_char(a.id)
         if not c.get("sheets"):
@@ -163,6 +162,25 @@ def cmd_character(a):
         c["approved_sheet"] = f[0]
         proj.save_char(a.id, c)
         out("%s 의 승인 시트: %s" % (a.id, f[0]))
+
+
+def ingest_sheet(proj, cid, png, origin=None):
+    """캐릭터 시트 PNG 를 새 버전으로 등록한다. 시트는 비율 제한이 없어 rejected 사유는 늘 None."""
+    c = proj.load_char(cid)
+    if not os.path.isfile(png):
+        raise ToonError("파일이 없습니다: %s" % png)
+    verify_image(png)
+    v = max([s["version"] for s in c.get("sheets", [])] or [0]) + 1
+    name = "sheet_v%d.png" % v
+    shutil.copyfile(png, os.path.join(proj.char_dir(cid), name))
+    ent = {"version": v, "file": name, "source": proj.store_path(png), "ts": now()}
+    if origin:
+        ent["origin"] = origin
+    c.setdefault("sheets", []).append(ent)
+    proj.save_char(cid, c)
+    proj.log(ep=None, page=None, version=v, kind="sheet", character=cid, ok=True, **(origin or {}))
+    out("시트 v%d 등록: %s (승인하려면 toon character approve %s)" % (v, name, cid))
+    return None
 
 
 def cmd_episode(a):
@@ -509,6 +527,8 @@ def build_parser():
     x = cs.add_parser("add", parents=[common]); x.add_argument("id"); x.add_argument("--name"); x.add_argument("--role", choices=["main", "support"], default="main"); x.add_argument("--no-style", action="store_true")
     x = cs.add_parser("prompt", parents=[common]); x.add_argument("id"); x.add_argument("--no-style", action="store_true")
     x = cs.add_parser("ingest", parents=[common]); x.add_argument("id"); x.add_argument("png")
+    x = cs.add_parser("render", parents=[common, grok], help="최신 시트 프롬프트를 Grok 으로 생성해 바로 등록")
+    x.add_argument("id"); x.add_argument("--no-style", action="store_true")
     x = cs.add_parser("approve", parents=[common]); x.add_argument("id"); x.add_argument("--version", type=int)
     c.set_defaults(fn=cmd_character)
     s = sp.add_parser("style", parents=[common]); ss = s.add_subparsers(dest="sc"); ss.required = True
