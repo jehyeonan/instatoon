@@ -2,6 +2,8 @@
 
 ![Example EP.1](examples/yunseo/ep01_preview.jpg)
 
+*Example episode made with the Codex image_gen path.*
+
 [한국어](README.md)
 
 instatoon is an agent skill plus a small CLI (`toon`) for producing serialized Korean Instagram webtoons: 4:5 vertical carousel comics exported at 1080x1350. It runs inside Codex or Grok Build. The agent follows SKILL.md, and the CLI holds the state, versions, lettering and checks.
@@ -80,6 +82,7 @@ Grok tests run against a local fake API server (`tests/fake_grok.py`) that check
 
 ## Limitations
 
+- Verification status: Grok vision review was tested against a live Grok model and flagged an injected sign text. Image generation and editing follow the request format in the xAI docs and are tested against a local fake server. They have not yet been run against the live xAI image API.
 - Grok vision review is a model judgment, so it only produces warnings. A human still looks at every lettered page before approval.
 - Character consistency across pages and strict text-free output from image models are not guaranteed. That is why the review step exists.
 - Balloon placement is chosen by the agent from a coordinate grid. There is no automatic face avoidance.
