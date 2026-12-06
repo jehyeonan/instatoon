@@ -9,7 +9,7 @@ import sys
 
 from PIL import Image
 
-from . import exporter, formats, lettering, plancmd, planning, prompts, qa as qa_mod, render, schema, stylecmd, xai
+from . import exporter, formats, lettering, plancmd, planning, prompts, qa as qa_mod, render, review, schema, stylecmd, xai
 from .styles import PALETTES, TEMPLATE_BIBLE
 from .project import Project
 from .util import RATIO_MAX, RATIO_MIN, ToonError, find_root, norm_ep, norm_page, now, read_json, verify_image, write_json
@@ -384,6 +384,25 @@ def cmd_render(a):
     run_render(a, jobs)
 
 
+def cmd_review(a):
+    proj = Project.open(a.root)
+    ep = norm_ep(a.ep)
+    sb, _ = proj.valid_storyboard(ep)
+    config = xai.Config.from_env(vision_model=a.model)
+    results = review.run(proj, ep, sb, pages_arg(a.pages, sb), xai.Client(config), a.stage, parallel=a.parallel)
+    errors = 0
+    for r in results:
+        mark = "ok" if not r["issues"] else "문제 %d" % len(r["issues"])
+        out("[%s] %d장 v%s (%s)" % (mark, r["page"], r["version"], r["stage"]))
+        for it in r["issues"]:
+            errors += it["severity"] == "error"
+            out("    %s %s: %s" % ("오류" if it["severity"] == "error" else "경고", it["type"], it["detail"]))
+    out("Grok 검수(%s): %d장, 오류 %d. 결과: %s" % (config.vision_model, len(results), errors, review.review_path(proj, ep)))
+    out("Grok 판정은 참고용입니다. 지적된 장은 view_image 로 직접 확인하세요.")
+    if errors:
+        sys.exit(1)
+
+
 def cmd_grid(a):
     proj = Project.open(a.root)
     out(lettering.draw_grid(proj, norm_ep(a.ep), norm_page(a.page)))
@@ -571,6 +590,10 @@ def build_parser():
     s = sp.add_parser("grid", parents=[common]); s.add_argument("ep"); s.add_argument("page"); s.set_defaults(fn=cmd_grid)
     s = sp.add_parser("letter", parents=[common]); s.add_argument("ep"); s.add_argument("--pages"); s.set_defaults(fn=cmd_letter)
     s = sp.add_parser("qa", parents=[common]); s.add_argument("ep"); s.set_defaults(fn=cmd_qa)
+    s = sp.add_parser("review", parents=[common], help="Grok 비전 모델로 그림 내용(글자·로고·캐릭터·풍선 가림)을 검수")
+    s.add_argument("ep"); s.add_argument("--pages"); s.add_argument("--stage", choices=review.STAGES, default="gen")
+    s.add_argument("--model", help="비전 모델(기본 INSTATOON_GROK_VISION_MODEL 또는 %s)" % xai.DEFAULT_VISION_MODEL)
+    s.add_argument("--parallel", type=int, default=4); s.set_defaults(fn=cmd_review)
     s = sp.add_parser("approve", parents=[common]); s.add_argument("ep"); s.add_argument("page"); s.add_argument("--version", type=int); s.add_argument("--force", action="store_true", help="마지막 qa 오류를 무시하고 승인"); s.set_defaults(fn=cmd_approve)
     s = sp.add_parser("export", parents=[common]); s.add_argument("ep"); s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_export)
     s = sp.add_parser("status", parents=[common]); s.add_argument("ep", nargs="?"); s.set_defaults(fn=cmd_status)
