@@ -3,7 +3,7 @@ import os
 
 from PIL import Image
 
-from . import balloons, lettering, planning, schema, sponsor
+from . import balloons, lettering, planning, review, schema, sponsor
 from .util import RATIO_MAX, RATIO_MIN, crop_box, norm_text, read_json, write_json
 
 VISUAL_ITEMS = [
@@ -85,6 +85,9 @@ def check_page(proj, ep, page):
     errors += proj.stale_problems(ep, n)
     if not pj.get("approved"):
         warns.append("아직 승인되지 않았습니다.")
+    # toon review(Grok 비전 검수) 결과: 검수한 이미지가 지금도 같을 때만. 모델 판정이라 경고로만 올린다.
+    for stage, it in review.current_issues(proj, ep, n):
+        warns.append("Grok 검수(%s) %s: %s" % (stage, it["type"], it["detail"]))
     attrs = []
     for cid in page.get("cast") or []:
         try:
