@@ -1,20 +1,20 @@
 ---
 name: instatoon
-description: 연재 인스타툰(4:5 세로 컷툰)을 Codex 안에서 만든다. 시리즈 기획 승인, 그림체, 캐릭터 시트 승인, 주제 선택, 콘티, Codex 내장 이미지 생성(글자 없는 그림), 말풍선·표지·엔딩 식자(Pillow), QA, 1080x1350 내보내기까지. Use when the user wants to make or continue a serial Instagram webtoon (instatoon, 인스타툰, 컷툰, 공감툰, 연재 만화), create a character sheet, write a storyboard, letter speech bubbles, or export carousel pages. Triggers - 인스타툰 만들어줘, 다음 화 만들자, 캐릭터 시트, 콘티, 말풍선 식자, instatoon, make an instagram comic episode.
+description: 연재 인스타툰(4:5 세로 컷툰)을 Codex 나 Grok Build 안에서 만든다. 시리즈 기획 승인, 그림체, 캐릭터 시트 승인, 주제 선택, 콘티, 이미지 생성(Codex 내장 image_gen 또는 xAI Grok 이미지 API, 글자 없는 그림), Grok 비전 검수, 말풍선·표지·엔딩 식자(Pillow), QA, 1080x1350 내보내기까지. Use when the user wants to make or continue a serial Instagram webtoon (instatoon, 인스타툰, 컷툰, 공감툰, 연재 만화), create a character sheet, write a storyboard, letter speech bubbles, or export carousel pages. Triggers - 인스타툰 만들어줘, 다음 화 만들자, 캐릭터 시트, 콘티, 말풍선 식자, instatoon, make an instagram comic episode.
 ---
 
 # instatoon
 
-연재 인스타툰 제작 절차. 그림은 Codex 내장 이미지 생성 도구(image_gen)로 만들고, 모든 글자(말풍선·내레이션·표지 제목·라벨·엔딩)는 `toon` 도구가 Pillow로 얹는다. 이미지는 글자 없이 생성한다.
+연재 인스타툰 제작 절차. 그림은 Codex 내장 이미지 생성 도구(image_gen) 또는 xAI Grok 이미지 API(`toon render`)로 만들고, 모든 글자(말풍선·내레이션·표지 제목·라벨·엔딩)는 `toon` 도구가 Pillow로 얹는다. 이미지는 글자 없이 생성한다.
 
 ## 기본 규칙
 
 - 사용자 데이터(series.json, characters/, episodes/, ledger.jsonl)는 사용자의 작업 폴더(시리즈 루트)에 둔다. 스킬 폴더에는 쓰지 않는다.
 - `toon` 은 이 스킬의 `scripts/toon` 이다. 아래 `toon` 은 모두 그 경로로 실행한다(시리즈 루트에서 실행하거나 `--root <폴더>` 를 붙인다). 실행 위치와 무관하게 동작한다.
-- API 키, 비용 계산, 외부 provider 없음. 이미지는 사용자의 Codex 이미지 생성만 쓴다.
+- 이미지 경로는 둘이다. 기본은 Codex 이미지 생성(API 키 불필요). 사용자가 Grok 을 쓰겠다고 하거나, image_gen 도구가 없는 환경(Grok Build 등)에서 `toon doctor` 가 Grok 설정을 보여 주면 Grok 경로(아래 "Grok 경로")를 쓴다. Grok 요청은 비용이 들므로 처음 보내기 전에 `--dry-run` 결과(요청 수, 참조 이미지 수)를 보여 준다.
 - 인스타그램 게시, 메시지 전송, 업로드는 하지 않는다. 마지막은 내보낸 파일 경로를 알려 주는 것이다.
 - 캡션에 AI 생성 표시 문구를 넣지 않는다(사용자 결정).
-- 참고 자료: [planning-guide](references/planning-guide.md), [style-guide](references/style-guide.md), [formats](references/formats.md), [prompt-guide](references/prompt-guide.md), [lettering-guide](references/lettering-guide.md), [qa-checklist](references/qa-checklist.md). 작업 단계에 맞춰 필요할 때 읽는다.
+- 참고 자료: [planning-guide](references/planning-guide.md), [style-guide](references/style-guide.md), [formats](references/formats.md), [prompt-guide](references/prompt-guide.md), [lettering-guide](references/lettering-guide.md), [qa-checklist](references/qa-checklist.md), [grok-guide](references/grok-guide.md). 작업 단계에 맞춰 필요할 때 읽는다.
 
 ## 정지점
 
@@ -72,12 +72,20 @@ description: 연재 인스타툰(4:5 세로 컷툰)을 Codex 안에서 만든다
 2. jobs 의 각 항목을 image_gen 으로 생성한다(아래 규칙).
 3. 결과마다 `toon ingest <ep> <page> <png>` . 수정본은 `--edit-of <기준 버전>` . 비율이 0.78~0.82(세로 4:5) 밖이거나 열 수 없는 파일이면 ingest 가 rejected 기록/거부하고 경고한다. rejected 버전은 채택·식자·승인에 쓸 수 없다.
 
+### Grok 경로 (image_gen 대신)
+설정과 동작은 [grok-guide](references/grok-guide.md). 정지점과 승인 규칙은 Codex 경로와 같다.
+
+1. `toon doctor` 로 설정을 확인한다(XAI_API_KEY 등). 키가 없으면 사용자에게 설정을 부탁하거나 Codex 경로로 간다.
+2. 그림체 샘플: `toon style prompt --presets a,b,c` → `toon style render`. 캐릭터 시트: `toon character prompt <id>` → `toon character render <id>`. 장: `toon prompt <ep>` → `toon render <ep> [--pages 2,5]`. 처음에는 `--dry-run` 으로 요청을 보여 준다.
+3. render 는 결과를 4:5 로 맞춰 바로 등록한다(3:4 로 받아 위아래 약 6% 크롭). 가로·정사각 결과는 rejected 로 기록하고 `--retries` 만큼 다시 생성한다. 등록 뒤에는 Codex 경로와 똑같이 view_image 로 확인한다.
+4. 생성 직후 `toon review <ep>` 로 Grok 비전 검수를 돌린다. 지적된 장은 view_image 로 직접 보고, 문제가 맞으면 storyboard·series 를 고쳐 `toon prompt` → `toon render --pages N` 으로 다시 만든다.
+
 ### 5. 식자 루프 (G4)
 1. `toon grid <ep> <page>` → grid.png 를 view_image 로 본다(10% 격자와 좌표 라벨). 빈 여백, 얼굴, 핵심 소품 위치를 좌표로 읽는다.
 2. letter.json 을 쓴다(lettering-guide). 풍선은 빈 여백에 두고 꼬리는 말하는 사람의 입 쪽으로 향하게 한다.
 3. `toon letter <ep> [--pages ...]` → pages/pNN/lettered.png. 표지와 엔딩 문구는 series.json 값으로 자동 렌더된다.
 4. **lettered.png 를 view_image 로 직접 확인한다.** 얼굴·핵심 소품 가림, 글자 잘림, 어색한 꼬리가 있으면 letter.json 을 고쳐 3번으로 돌아간다. 만족할 때까지 반복한다.
-5. `toon qa <ep>` 로 자동 검사를 돌리고 오류를 모두 해결한다. 자동 검사는 시각 문제를 잡지 못하므로 qa-checklist 의 시각 점검 항목을 이미지로 확인한다.
+5. `toon qa <ep>` 로 자동 검사를 돌리고 오류를 모두 해결한다. 자동 검사는 시각 문제를 잡지 못하므로 qa-checklist 의 시각 점검 항목을 이미지로 확인한다. Grok 을 쓸 수 있으면 `toon review <ep> --stage lettered` 로 풍선 가림을 먼저 걸러 내고, 그 결과는 qa 경고로 이어진다(사람의 시각 점검을 대신하지 않는다).
 6. 사용자에게 lettered.png 를 보여 주고 **G4** 승인 후 `toon approve <ep> <page>` . 마지막 qa 에 그 장 오류가 있으면 거부된다(고치고 `toon qa` 다시, 불가피하면 `--force`).
 7. 승인 뒤에 이미지 버전이 바뀌거나(`toon ingest`) letter.json 을 고쳐 `toon letter` 를 다시 돌리면 그 장의 승인이 해제된다. lettered.png 가 현재 채택 버전·letter.json 보다 낡으면 approve/export 가 "toon letter 를 다시 실행하세요" 로 거부한다. 다시 식자한 장은 확인 후 재승인한다.
 
