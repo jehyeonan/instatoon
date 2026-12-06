@@ -11,7 +11,7 @@ xAI Grok 연동을 추가했다. Codex image_gen 경로는 그대로 쓸 수 있
 - xai 클라이언트: 표준 라이브러리만 사용, 일시 오류 재시도(Retry-After 반영), 리다이렉트 차단, 원격 http 로 키 전송 거부, 키 비출력.
 - 투명 배경으로 온 생성 결과를 흰 바탕에 합성한다.
 - 문서: references/grok-guide.md, README.en.md, SKILL.md 의 Grok 경로, qa-checklist 의 Grok 검수.
-- 테스트: 가짜 Grok API 서버(tests/fake_grok.py) 기반 테스트, GitHub Actions(Python 3.9, 3.12).
+- 테스트: 가짜 Grok API 서버(tests/fake_grok.py) 기반 테스트, GitHub Actions(Python 3.10, 3.13).
 
 ## 0.1.0 (2026-11-15)
 
