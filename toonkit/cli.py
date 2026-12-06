@@ -9,7 +9,7 @@ import sys
 
 from PIL import Image
 
-from . import exporter, formats, lettering, plancmd, planning, prompts, qa as qa_mod, schema, stylecmd
+from . import exporter, formats, lettering, plancmd, planning, prompts, qa as qa_mod, render, schema, stylecmd, xai
 from .styles import PALETTES, TEMPLATE_BIBLE
 from .project import Project
 from .util import RATIO_MAX, RATIO_MIN, ToonError, find_root, norm_ep, norm_page, now, read_json, verify_image, write_json
@@ -321,6 +321,44 @@ def ingest_page(proj, ep, n, png, edit_of=None, origin=None):
 
 # ---------- grid / letter / qa / approve / export / status ----------
 
+def grok_config(a):
+    return xai.Config.from_env(image_model=getattr(a, "model", None))
+
+
+def run_render(a, jobs):
+    """--dry-run 이면 요청만 보여 주고, 아니면 Grok 으로 생성·등록한다. 실패가 있으면 종료코드 1."""
+    config = grok_config(a)
+    if a.dry_run:
+        out(render.describe(jobs, config, a.resolution))
+        return
+    done, failed = render.run(jobs, xai.Client(config), resolution=a.resolution, retries=a.retries,
+                              parallel=a.parallel, out=out)
+    out("Grok 생성 완료 %d건, 실패 %d건" % (len(done), len(failed)))
+    for label, reason in sorted(failed.items()):
+        out("  실패 %s: %s" % (label, reason))
+    if failed:
+        sys.exit(1)
+
+
+def cmd_render(a):
+    proj = Project.open(a.root)
+    ep = norm_ep(a.ep)
+    jp = os.path.join(proj.ep_dir(ep), "jobs.json")
+    if not os.path.isfile(jp):
+        raise ToonError("jobs.json 이 없습니다. toon prompt %d 로 장별 프롬프트부터 만드세요." % ep)
+    by_page = dict((j["page"], j) for j in read_json(jp))
+    want = [norm_page(x) for x in a.pages.split(",") if x.strip()] if a.pages else sorted(by_page)
+    jobs = []
+    for n in want:
+        if n not in by_page:
+            raise ToonError("%d장 프롬프트가 jobs.json 에 없습니다. toon prompt %d --pages %d 를 먼저 실행하세요." % (n, ep, n))
+        j = by_page[n]
+        jobs.append(render.Job("%d장" % n, "p%02d" % n, proj.resolve(j["prompt_file"]),
+                               [proj.resolve(r) for r in j.get("referenced_image_paths", [])],
+                               lambda path, origin, n=n: ingest_page(proj, ep, n, path, origin=origin)[1]))
+    run_render(a, jobs)
+
+
 def cmd_grid(a):
     proj = Project.open(a.root)
     out(lettering.draw_grid(proj, norm_ep(a.ep), norm_page(a.page)))
@@ -457,6 +495,12 @@ def build_parser():
     ap.add_argument("--root", default=None, help="시리즈 폴더(기본: 현재 위치에서 위로 series.json 탐색)")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--root", default=argparse.SUPPRESS)
+    grok = argparse.ArgumentParser(add_help=False)
+    grok.add_argument("--dry-run", action="store_true", help="보낼 요청만 보여 주고 API 는 호출하지 않음")
+    grok.add_argument("--resolution", choices=xai.RESOLUTIONS, default="2k")
+    grok.add_argument("--model", help="이미지 모델(기본 INSTATOON_GROK_IMAGE_MODEL 또는 %s)" % xai.DEFAULT_IMAGE_MODEL)
+    grok.add_argument("--retries", type=int, default=2, help="비율 불량(rejected) 결과를 다시 생성할 횟수")
+    grok.add_argument("--parallel", type=int, default=4, help="동시에 보낼 요청 수")
     sp = ap.add_subparsers(dest="cmd")
     sp.required = True
 
@@ -493,6 +537,8 @@ def build_parser():
     s = sp.add_parser("formats", parents=[common]); s.add_argument("id", nargs="?"); s.set_defaults(fn=cmd_formats)
     s = sp.add_parser("prompt", parents=[common]); s.add_argument("ep"); s.add_argument("--pages"); s.add_argument("--no-sheets", action="store_true"); s.set_defaults(fn=cmd_prompt)
     s = sp.add_parser("ingest", parents=[common]); s.add_argument("ep"); s.add_argument("page"); s.add_argument("png"); s.add_argument("--edit-of", type=int); s.set_defaults(fn=cmd_ingest)
+    s = sp.add_parser("render", parents=[common, grok], help="jobs.json 의 장별 프롬프트를 Grok 으로 생성해 바로 등록")
+    s.add_argument("ep"); s.add_argument("--pages"); s.set_defaults(fn=cmd_render)
     s = sp.add_parser("grid", parents=[common]); s.add_argument("ep"); s.add_argument("page"); s.set_defaults(fn=cmd_grid)
     s = sp.add_parser("letter", parents=[common]); s.add_argument("ep"); s.add_argument("--pages"); s.set_defaults(fn=cmd_letter)
     s = sp.add_parser("qa", parents=[common]); s.add_argument("ep"); s.set_defaults(fn=cmd_qa)
