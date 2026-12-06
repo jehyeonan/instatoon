@@ -7,10 +7,12 @@
 - INSTATOON_GROK_IMAGE_MODEL, INSTATOON_GROK_VISION_MODEL: 모델 이름.
 """
 import base64
+import io
 import json
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .util import ToonError
@@ -24,7 +26,19 @@ RETRY_STATUS = (408, 409, 429, 500, 502, 503, 504)
 PORTRAIT_ASPECT = "3:4"
 RESOLUTIONS = ("1k", "1.5k", "2k")
 MAX_EDIT_IMAGES = 5
-MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+MAX_IMAGE_BYTES = 20 * 1024 * 1024  # xAI 이미지 입력 한도 20MiB
+MAX_DOWNLOAD_BYTES = 40 * 1024 * 1024
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """API 요청은 리다이렉트를 따라가지 않는다(Authorization 헤더가 다른 주소로 넘어가지 않게)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 class Config(object):
@@ -58,7 +72,9 @@ class Config(object):
 
     def describe(self):
         """키를 뺀 설정 요약(로그·출력용)."""
-        return {"base_url": self.base_url, "api_style": self.api_style, "image_model": self.image_model,
+        parts = urllib.parse.urlsplit(self.base_url)
+        shown = parts._replace(netloc=parts.hostname + (":%d" % parts.port if parts.port else "")).geturl() if parts.hostname else self.base_url
+        return {"base_url": shown, "api_style": self.api_style, "image_model": self.image_model,
                 "vision_model": self.vision_model, "api_key": "set" if self.api_key else "missing"}
 
 
@@ -66,6 +82,9 @@ class Client(object):
     def __init__(self, config, sleep=time.sleep):
         if config.uses_default_host() and not config.api_key:
             raise ToonError("XAI_API_KEY 가 없습니다. https://console.x.ai 에서 키를 만들어 환경 변수로 설정하세요.")
+        parts = urllib.parse.urlsplit(config.base_url)
+        if config.api_key and parts.scheme != "https" and parts.hostname not in LOOPBACK_HOSTS:
+            raise ToonError("API 키를 암호화되지 않은 주소로 보내지 않습니다: XAI_BASE_URL 을 https 로 바꾸세요.")
         self.config = config
         self.sleep = sleep
 
@@ -84,28 +103,26 @@ class Client(object):
         """JSON 요청을 보내고 JSON 응답을 돌려준다. 일시 오류(429, 5xx, 연결 실패)는 다시 시도한다."""
         last = None
         for attempt in range(1, self.config.attempts + 1):
+            wait = 2 * attempt
             try:
-                with urllib.request.urlopen(self._request(method, path, body), timeout=self.config.timeout) as r:
+                with _OPENER.open(self._request(method, path, body), timeout=self.config.timeout) as r:
                     return json.loads(r.read().decode("utf-8"))
             except urllib.error.HTTPError as e:
                 last = "HTTP %d %s" % (e.code, _error_message(e))
                 if e.code not in RETRY_STATUS:
                     break
+                wait = _retry_after(e, wait)
             except (urllib.error.URLError, OSError) as e:
                 last = "연결 실패: %s" % getattr(e, "reason", e)
             except ValueError:
                 last = "응답이 JSON 이 아닙니다"
                 break
             if attempt < self.config.attempts:
-                self.sleep(2 * attempt)
+                self.sleep(wait)
         raise ToonError("Grok API %s %s 실패: %s" % (method, path, last))
 
     def _image_ref(self, path):
-        ext = os.path.splitext(path)[1].lower()
-        if ext not in MIME:
-            raise ToonError("참조 이미지는 PNG 또는 JPEG 여야 합니다: %s" % path)
-        with open(path, "rb") as f:
-            uri = "data:%s;base64,%s" % (MIME[ext], base64.b64encode(f.read()).decode("ascii"))
+        uri = "data:%s;base64,%s" % image_payload(path)
         if self.config.api_style == "openai":
             return {"image_url": uri}
         return {"url": uri, "type": "image_url"}
@@ -126,7 +143,7 @@ class Client(object):
         if not image_paths:
             raise ToonError("edit_image 에는 참조 이미지가 1장 이상 필요합니다.")
         if len(image_paths) > MAX_EDIT_IMAGES:
-            raise ToonError("Grok 이미지 편집은 참조 이미지를 %d장까지 받습니다(%d장 요청). 등장인물을 줄이세요."
+            raise ToonError("Grok 이미지 편집은 참조 이미지를 %d장까지 받습니다(%d장 요청). 등장인물이나 레퍼런스를 줄이세요."
                             % (MAX_EDIT_IMAGES, len(image_paths)))
         body = self._image_body(prompt, resolution)
         body["images"] = [self._image_ref(p) for p in image_paths]
@@ -154,11 +171,16 @@ class Client(object):
         return raw, meta
 
     def _download(self, url):
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+            raise ToonError("Grok 이미지 url 의 형식이 이상합니다: %s" % url[:80])
         try:
             with urllib.request.urlopen(url, timeout=self.config.timeout) as r:
-                return r.read()
+                raw = r.read(MAX_DOWNLOAD_BYTES + 1)
         except (urllib.error.URLError, OSError) as e:
             raise ToonError("Grok 이미지 다운로드 실패: %s" % getattr(e, "reason", e))
+        if len(raw) > MAX_DOWNLOAD_BYTES:
+            raise ToonError("Grok 이미지가 너무 큽니다(%dMB 초과)." % (MAX_DOWNLOAD_BYTES // (1024 * 1024)))
+        return raw
 
     def ask_about_images(self, text, image_paths):
         """이미지를 보여 주고 질문해 답 텍스트를 받는다(Responses API, 비전 모델)."""
@@ -206,3 +228,31 @@ def _error_message(e):
     except (ValueError, AttributeError):
         pass
     return raw.strip()[:300]
+
+
+def image_payload(path):
+    """참조 이미지를 (MIME, base64) 로 만든다. PNG·JPEG 가 아니면 PNG 로 바꾸고, 20MiB 를 넘으면 오류."""
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            fmt = im.format
+            if fmt in ("PNG", "JPEG"):
+                with open(path, "rb") as f:
+                    raw = f.read()
+            else:
+                buf = io.BytesIO()
+                im.convert("RGBA" if "A" in im.getbands() else "RGB").save(buf, "PNG")
+                raw, fmt = buf.getvalue(), "PNG"
+    except OSError as e:
+        raise ToonError("참조 이미지를 열 수 없습니다: %s (%s)" % (path, e.__class__.__name__))
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise ToonError("참조 이미지가 20MiB 를 넘습니다: %s" % path)
+    return "image/" + fmt.lower(), base64.b64encode(raw).decode("ascii")
+
+
+def _retry_after(e, default):
+    """Retry-After 헤더(초)가 있으면 그 값을, 없으면 default 를 쓴다(최대 60초)."""
+    try:
+        return min(60.0, max(0.0, float(e.headers.get("Retry-After"))))
+    except (TypeError, ValueError, AttributeError):
+        return default

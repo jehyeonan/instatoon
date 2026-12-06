@@ -94,6 +94,34 @@ class VisionTest(unittest.TestCase):
         self.assertEqual(content[0]["type"], "input_image")
         self.assertEqual(content[-1], {"type": "input_text", "text": "what?"})
 
+class HardeningTest(unittest.TestCase):
+    def test_key_is_not_sent_over_plain_http_to_remote_hosts(self):
+        cfg = xai.Config.from_env({"XAI_API_KEY": "k", "XAI_BASE_URL": "http://example.com/v1"})
+        with self.assertRaises(ToonError):
+            xai.Client(cfg)
+
+    def test_loopback_http_is_allowed(self):
+        xai.Client(xai.Config.from_env({"XAI_API_KEY": "k", "XAI_BASE_URL": "http://127.0.0.1:10100/v1"}))
+
+    def test_describe_hides_userinfo(self):
+        d = xai.Config.from_env({"XAI_BASE_URL": "https://user:pass@proxy.example.com/v1"}).describe()
+        self.assertEqual(d["base_url"], "https://proxy.example.com/v1")
+
+    def test_webp_reference_is_sent_as_png(self):
+        from PIL import Image
+        p = os.path.join(tempfile.mkdtemp(), "ref.webp")
+        Image.new("RGB", (64, 80), (1, 2, 3)).save(p, "WEBP")
+        mime, data = xai.image_payload(p)
+        self.assertEqual(mime, "image/png")
+        self.assertTrue(data)
+
+    def test_retry_after_header(self):
+        class E(object):
+            headers = {"Retry-After": "7"}
+        self.assertEqual(xai._retry_after(E(), 2), 7.0)
+        E.headers = {}
+        self.assertEqual(xai._retry_after(E(), 2), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
