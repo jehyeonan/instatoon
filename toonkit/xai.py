@@ -130,8 +130,12 @@ class Client(object):
     def _image_body(self, prompt, resolution):
         if resolution not in RESOLUTIONS:
             raise ToonError("resolution 은 %s 중 하나여야 합니다: %s" % (", ".join(RESOLUTIONS), resolution))
-        return {"model": self.config.image_model, "prompt": prompt, "n": 1, "aspect_ratio": PORTRAIT_ASPECT,
+        body = {"model": self.config.image_model, "prompt": prompt, "n": 1, "aspect_ratio": PORTRAIT_ASPECT,
                 "resolution": resolution, "response_format": "b64_json"}
+        if self.config.api_style == "openai":
+            # OpenAI 호환 프록시(예: OpenCodex 의 xAI 이미지 중계)는 resolution 대신 quality 로 해상도를 정한다.
+            body["quality"] = "high" if resolution == "2k" else "standard"
+        return body
 
     def generate_image(self, prompt, resolution="2k"):
         """프롬프트만으로 세로 이미지 1장을 만든다. (PNG 바이트, 메타 정보)"""

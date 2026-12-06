@@ -75,6 +75,12 @@ class ImageTest(unittest.TestCase):
     def test_bad_resolution(self):
         with self.assertRaises(ToonError):
             client("http://127.0.0.1:9/v1").generate_image("x", resolution="4k")
+    def test_openai_style_sends_quality_for_resolution(self):
+        with FakeGrok() as g:
+            client(g.base_url, api_style="openai").generate_image("x", resolution="2k")
+            client(g.base_url).generate_image("x", resolution="2k")
+        self.assertEqual(g.requests[0]["body"]["quality"], "high")
+        self.assertNotIn("quality", g.requests[1]["body"])
 
 
 class RetryTest(unittest.TestCase):
