@@ -27,7 +27,12 @@ def fit_portrait(raw, dest, crop=True):
     if crop and FIT_MIN <= r <= FIT_MAX and not (RATIO_MIN <= r <= RATIO_MAX):
         im = im.crop(crop_box(w, h, 4, 5))
         cropped = True
-    if im.mode not in ("RGB", "RGBA", "L"):
+    # Grok 은 배경을 투명하게 돌려주기도 한다. 식자·JPG 내보내기에서 검게 보이지 않도록 흰 바탕에 합성한다.
+    if im.mode in ("RGBA", "LA", "P"):
+        rgba = im.convert("RGBA")
+        im = Image.new("RGB", rgba.size, (255, 255, 255))
+        im.paste(rgba, mask=rgba.getchannel("A"))
+    elif im.mode != "RGB":
         im = im.convert("RGB")
     im.save(dest, "PNG")
     return {"source_size": [w, h], "size": list(im.size), "cropped": cropped}

@@ -49,6 +49,14 @@ class FitPortraitTest(unittest.TestCase):
         self.assertFalse(info["cropped"])
         self.assertEqual(info["size"], [1086, 1448])
 
+    def test_transparent_background_becomes_white(self):
+        buf = io.BytesIO()
+        Image.new("RGBA", (1080, 1350), (0, 0, 0, 0)).save(buf, "PNG")
+        fit_portrait(buf.getvalue(), self.dest)
+        with Image.open(self.dest) as im:
+            self.assertEqual(im.mode, "RGB")
+            self.assertEqual(im.getpixel((10, 10)), (255, 255, 255))
+
     def test_broken_bytes_raise(self):
         from toonkit.util import ToonError
         with self.assertRaises(ToonError):
