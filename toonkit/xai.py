@@ -157,6 +157,31 @@ class Client(object):
         except (urllib.error.URLError, OSError) as e:
             raise ToonError("Grok 이미지 다운로드 실패: %s" % getattr(e, "reason", e))
 
+    def ask_about_images(self, text, image_paths):
+        """이미지를 보여 주고 질문해 답 텍스트를 받는다(Responses API, 비전 모델)."""
+        content = []
+        for p in image_paths:
+            ref = self._image_ref(p)
+            content.append({"type": "input_image", "image_url": ref.get("url") or ref.get("image_url")})
+        content.append({"type": "input_text", "text": text})
+        body = {"model": self.config.vision_model, "input": [{"role": "user", "content": content}]}
+        res = self.call("POST", "/responses", body)
+        return output_text(res)
+
+
+def output_text(res):
+    """Responses API 응답에서 답 텍스트를 이어 붙인다."""
+    if isinstance(res, dict) and isinstance(res.get("output_text"), str):
+        return res["output_text"]
+    parts = []
+    for item in (res or {}).get("output") or []:
+        for c in item.get("content") or []:
+            if c.get("type") == "output_text":
+                parts.append(c.get("text", ""))
+    if not parts:
+        raise ToonError("Grok 응답에 텍스트가 없습니다.")
+    return "".join(parts)
+
 
 def _error_message(e):
     """HTTPError 본문에서 서버 오류 문장만 뽑는다(최대 300자)."""
