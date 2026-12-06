@@ -156,7 +156,7 @@ def cmd_character(a):
         if not path:
             raise ToonError("시트 프롬프트가 없습니다. toon character prompt %s 를 먼저 실행하세요." % a.id)
         job = render.Job("%s 시트" % a.id, "sheet_%s" % a.id, path, prompts.sheet_refs(proj),
-                         lambda png, origin: ingest_sheet(proj, a.id, png, origin=origin), crop=False)
+                         lambda png, origin: ingest_sheet(proj, a.id, png, origin=origin, source="grok"), crop=False)
         run_render(a, [job])
     elif a.cc == "approve":
         c = proj.load_char(a.id)
@@ -171,7 +171,7 @@ def cmd_character(a):
         out("%s 의 승인 시트: %s" % (a.id, f[0]))
 
 
-def ingest_sheet(proj, cid, png, origin=None):
+def ingest_sheet(proj, cid, png, origin=None, source=None):
     """캐릭터 시트 PNG 를 새 버전으로 등록한다. 시트는 비율 제한이 없어 rejected 사유는 늘 None."""
     c = proj.load_char(cid)
     if not os.path.isfile(png):
@@ -180,7 +180,7 @@ def ingest_sheet(proj, cid, png, origin=None):
     v = max([s["version"] for s in c.get("sheets", [])] or [0]) + 1
     name = "sheet_v%d.png" % v
     shutil.copyfile(png, os.path.join(proj.char_dir(cid), name))
-    ent = {"version": v, "file": name, "source": proj.store_path(png), "ts": now()}
+    ent = {"version": v, "file": name, "source": source or proj.store_path(png), "ts": now()}
     if origin:
         ent["origin"] = origin
     c.setdefault("sheets", []).append(ent)
@@ -291,10 +291,11 @@ def cmd_ingest(a):
     ingest_page(proj, ep, n, a.png, edit_of=a.edit_of)
 
 
-def ingest_page(proj, ep, n, png, edit_of=None, origin=None):
+def ingest_page(proj, ep, n, png, edit_of=None, origin=None, source=None):
     """생성 결과 PNG 를 n장의 새 버전으로 등록한다. (버전, rejected 사유 또는 None)
 
     origin 은 생성 출처 정보(provider, model 등)로, 버전 기록과 ledger 에 함께 남긴다.
+    source 를 주면 원본 경로 대신 기록한다(render 의 임시 파일은 곧 지워지므로 "grok" 으로 남긴다).
     """
     sb = proj.load_storyboard(ep)
     lettering.sb_page(sb, n)
@@ -322,7 +323,7 @@ def ingest_page(proj, ep, n, png, edit_of=None, origin=None):
             if j.get("page") == n:
                 refs = [proj.store_path(x) for x in j.get("referenced_image_paths", [])]
                 pf = proj.store_path(j["prompt_file"]) if j.get("prompt_file") else None
-    ent = {"v": v, "file": name, "source": proj.store_path(png), "refs": refs, "prompt_file": pf,
+    ent = {"v": v, "file": name, "source": source or proj.store_path(png), "refs": refs, "prompt_file": pf,
            "ts": now(), "kind": kind, "base": edit_of, "size": [w, h]}
     if origin:
         ent["origin"] = origin
@@ -389,7 +390,7 @@ def cmd_render(a):
         j = by_page[n]
         jobs.append(render.Job("%d장" % n, "p%02d" % n, proj.resolve(j["prompt_file"]),
                                [proj.resolve(r) for r in j.get("referenced_image_paths", [])],
-                               lambda path, origin, n=n: ingest_page(proj, ep, n, path, origin=origin)[1]))
+                               lambda path, origin, n=n: ingest_page(proj, ep, n, path, origin=origin, source="grok")[1]))
     run_render(a, jobs)
 
 
@@ -584,8 +585,8 @@ def build_parser():
     grok.add_argument("--dry-run", action="store_true", help="보낼 요청만 보여 주고 API 는 호출하지 않음")
     grok.add_argument("--resolution", choices=xai.RESOLUTIONS, default="2k")
     grok.add_argument("--model", help="이미지 모델(기본 INSTATOON_GROK_IMAGE_MODEL 또는 %s)" % xai.DEFAULT_IMAGE_MODEL)
-    grok.add_argument("--retries", type=int, default=2, help="비율 불량(rejected) 결과를 다시 생성할 횟수")
-    grok.add_argument("--parallel", type=int, default=4, help="동시에 보낼 요청 수")
+    grok.add_argument("--retries", type=count_arg(0), default=2, help="비율 불량(rejected) 결과를 다시 생성할 횟수(0 이상)")
+    grok.add_argument("--parallel", type=count_arg(1), default=4, help="동시에 보낼 요청 수(1 이상)")
     sp = ap.add_subparsers(dest="cmd")
     sp.required = True
 
@@ -635,13 +636,26 @@ def build_parser():
     s = sp.add_parser("review", parents=[common], help="Grok 비전 모델로 그림 내용(글자·로고·캐릭터·풍선 가림)을 검수")
     s.add_argument("ep"); s.add_argument("--pages"); s.add_argument("--stage", choices=review.STAGES, default="gen")
     s.add_argument("--model", help="비전 모델(기본 INSTATOON_GROK_VISION_MODEL 또는 %s)" % xai.DEFAULT_VISION_MODEL)
-    s.add_argument("--parallel", type=int, default=4); s.set_defaults(fn=cmd_review)
+    s.add_argument("--parallel", type=count_arg(1), default=4); s.set_defaults(fn=cmd_review)
     s = sp.add_parser("approve", parents=[common]); s.add_argument("ep"); s.add_argument("page"); s.add_argument("--version", type=int); s.add_argument("--force", action="store_true", help="마지막 qa 오류를 무시하고 승인"); s.set_defaults(fn=cmd_approve)
     s = sp.add_parser("export", parents=[common]); s.add_argument("ep"); s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_export)
     s = sp.add_parser("status", parents=[common]); s.add_argument("ep", nargs="?"); s.set_defaults(fn=cmd_status)
     s = sp.add_parser("doctor", parents=[common], help="실행 환경과 Grok API 설정 점검")
     s.add_argument("--online", action="store_true", help="API 에 모델 목록을 물어 연결과 모델 이름까지 확인"); s.set_defaults(fn=cmd_doctor)
     return ap
+
+
+def count_arg(minimum):
+    """minimum 이상의 정수만 받는 argparse 타입."""
+    def parse(text):
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError("정수가 아닙니다: %s" % text)
+        if value < minimum:
+            raise argparse.ArgumentTypeError("%d 이상이어야 합니다: %s" % (minimum, text))
+        return value
+    return parse
 
 
 def main(argv=None):
@@ -668,7 +682,11 @@ def series_lock(a):
         yield
         return
     with open(os.path.join(root, ".toon.lock"), "a") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("다른 toon 명령(예: toon render)이 이 시리즈에서 실행 중입니다. 끝나기를 기다립니다...", file=sys.stderr)
+            fcntl.flock(fh, fcntl.LOCK_EX)
         try:
             yield
         finally:
