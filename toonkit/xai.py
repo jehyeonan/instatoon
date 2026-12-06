@@ -168,6 +168,11 @@ class Client(object):
         res = self.call("POST", "/responses", body)
         return output_text(res)
 
+    def list_models(self):
+        """사용할 수 있는 모델 id 목록(GET /models)."""
+        res = self.call("GET", "/models")
+        return sorted(m.get("id", "") for m in (res or {}).get("data") or [] if isinstance(m, dict))
+
 
 def output_text(res):
     """Responses API 응답에서 답 텍스트를 이어 붙인다."""

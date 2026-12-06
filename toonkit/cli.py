@@ -408,6 +408,33 @@ def cmd_grid(a):
     out(lettering.draw_grid(proj, norm_ep(a.ep), norm_page(a.page)))
 
 
+def cmd_doctor(a):
+    """실행 환경과 Grok 설정을 점검한다. --online 이면 API 에 모델 목록을 물어 연결까지 확인한다."""
+    import PIL
+    from .util import FONT_DIR
+    problems = []
+    out("Python %s, Pillow %s" % (sys.version.split()[0], PIL.__version__))
+    fonts = sorted(f for f in os.listdir(FONT_DIR) if f.lower().endswith((".ttf", ".otf")))
+    out("글꼴: %s" % (", ".join(fonts) or "없음"))
+    if not fonts:
+        problems.append("fonts/ 에 글꼴이 없습니다.")
+    config = xai.Config.from_env()
+    out("Grok 설정: %s" % json.dumps(config.describe(), ensure_ascii=False))
+    if config.uses_default_host() and not config.api_key:
+        out("Grok 미설정: toon render/review 를 쓰려면 XAI_API_KEY 를 설정하세요. Codex image_gen 흐름은 키 없이 쓸 수 있습니다.")
+    elif a.online:
+        models = xai.Client(config).list_models()
+        out("API 연결 확인: 모델 %d개" % len(models))
+        for want in (config.image_model, config.vision_model):
+            if models and want not in models:
+                out("경고: 모델 '%s' 이 /models 목록에 없습니다. 이름을 확인하세요(프록시는 이미지 모델을 목록에 넣지 않기도 합니다)." % want)
+    for p in problems:
+        out("문제: " + p)
+    if problems:
+        sys.exit(1)
+    out("점검 끝: 문제 없음")
+
+
 def cmd_letter(a):
     proj = Project.open(a.root)
     ep = norm_ep(a.ep)
@@ -597,6 +624,8 @@ def build_parser():
     s = sp.add_parser("approve", parents=[common]); s.add_argument("ep"); s.add_argument("page"); s.add_argument("--version", type=int); s.add_argument("--force", action="store_true", help="마지막 qa 오류를 무시하고 승인"); s.set_defaults(fn=cmd_approve)
     s = sp.add_parser("export", parents=[common]); s.add_argument("ep"); s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_export)
     s = sp.add_parser("status", parents=[common]); s.add_argument("ep", nargs="?"); s.set_defaults(fn=cmd_status)
+    s = sp.add_parser("doctor", parents=[common], help="실행 환경과 Grok API 설정 점검")
+    s.add_argument("--online", action="store_true", help="API 에 모델 목록을 물어 연결과 모델 이름까지 확인"); s.set_defaults(fn=cmd_doctor)
     return ap
 
 
