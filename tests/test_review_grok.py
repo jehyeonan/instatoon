@@ -70,6 +70,11 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("검수 실패 3장", o)
         with open(os.path.join(self.root, "episodes/ep01/review.json"), encoding="utf-8") as f:
             self.assertEqual(list(json.load(f)["pages"]), ["2"])
+    def test_without_pages_skips_pages_without_images(self):
+        code, o, e, g = self.review(['{"issues": []}'])
+        self.assertEqual(code, 0, e + o)
+        self.assertIn("건너뜁니다: 1, 4, 5, 6, 7, 8", o)
+        self.assertEqual(len(g.requests), 2)
 
 
 if __name__ == "__main__":

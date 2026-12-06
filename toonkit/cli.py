@@ -399,7 +399,22 @@ def cmd_review(a):
     ep = norm_ep(a.ep)
     sb, _ = proj.valid_storyboard(ep)
     config = xai.Config.from_env(vision_model=a.model)
-    results, failed = review.run(proj, ep, sb, pages_arg(a.pages, sb), xai.Client(config), a.stage, parallel=a.parallel)
+    pages = pages_arg(a.pages, sb)
+    if not a.pages:
+        # 장을 지정하지 않으면 검수할 이미지가 있는 장만 본다.
+        ready = []
+        for n in pages:
+            try:
+                review.page_image(proj, ep, n, a.stage)
+                ready.append(n)
+            except ToonError:
+                pass
+        if len(ready) < len(pages):
+            out("검수할 이미지가 없는 장은 건너뜁니다: %s" % ", ".join(str(n) for n in pages if n not in ready))
+        if not ready:
+            raise ToonError("검수할 이미지가 있는 장이 없습니다.")
+        pages = ready
+    results, failed = review.run(proj, ep, sb, pages, xai.Client(config), a.stage, parallel=a.parallel)
     errors = 0
     for r in results:
         mark = "ok" if not r["issues"] else "문제 %d" % len(r["issues"])
