@@ -86,6 +86,19 @@ class RenderTests(unittest.TestCase):
             rows = [json.loads(x) for x in f if x.strip()]
         self.assertEqual(rows[-1]["provider"], "grok")
         self.assertEqual(rows[-1]["endpoint"], "edits")
+    def test_second_run_skips_pages_with_images(self):
+        self.assertEqual(self.t("prompt", "1", "--pages", "2,3")[0], 0)
+        with FakeGrok() as g, self.env(g):
+            self.assertEqual(self.t("render", "1", "--pages", "2")[0], 0)
+            code, o, e = self.t("render", "1")
+            self.assertEqual(code, 0, e)
+            self.assertIn("건너뜁니다: 2", o)
+            self.assertEqual(len(g.requests), 2)
+            self.assertTrue(g.requests[-1]["body"]["prompt"])
+            code, o, e = self.t("render", "1")
+            self.assertIn("새로 생성할 장이 없습니다", o)
+            self.assertEqual(self.t("render", "1", "--force")[0], 0)
+            self.assertEqual(len(g.requests), 4)
 
 class PartialFailureTest(unittest.TestCase):
     def test_one_broken_result_does_not_drop_the_others(self):

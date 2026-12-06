@@ -373,6 +373,15 @@ def cmd_render(a):
         raise ToonError("jobs.json 이 없습니다. toon prompt %d 로 장별 프롬프트부터 만드세요." % ep)
     by_page = dict((j["page"], j) for j in read_json(jp))
     want = [norm_page(x) for x in a.pages.split(",") if x.strip()] if a.pages else sorted(by_page)
+    if not a.pages and not a.force:
+        # 채택한 정상 이미지가 있는 장은 건너뛴다(다시 만들면 비용이 들고 승인이 풀린다).
+        have = [n for n in want if proj.chosen_file(ep, n)[1]]
+        if have:
+            out("이미 이미지가 있는 장은 건너뜁니다: %s (다시 만들려면 --pages 또는 --force)" % ", ".join(map(str, have)))
+        want = [n for n in want if n not in have]
+        if not want:
+            out("새로 생성할 장이 없습니다.")
+            return
     jobs = []
     for n in want:
         if n not in by_page:
@@ -618,7 +627,8 @@ def build_parser():
     s = sp.add_parser("prompt", parents=[common]); s.add_argument("ep"); s.add_argument("--pages"); s.add_argument("--no-sheets", action="store_true"); s.set_defaults(fn=cmd_prompt)
     s = sp.add_parser("ingest", parents=[common]); s.add_argument("ep"); s.add_argument("page"); s.add_argument("png"); s.add_argument("--edit-of", type=int); s.set_defaults(fn=cmd_ingest)
     s = sp.add_parser("render", parents=[common, grok], help="jobs.json 의 장별 프롬프트를 Grok 으로 생성해 바로 등록")
-    s.add_argument("ep"); s.add_argument("--pages"); s.set_defaults(fn=cmd_render)
+    s.add_argument("ep"); s.add_argument("--pages", help="이 장들만 생성(이미지가 있어도 다시 생성)")
+    s.add_argument("--force", action="store_true", help="이미지가 있는 장도 모두 다시 생성"); s.set_defaults(fn=cmd_render)
     s = sp.add_parser("grid", parents=[common]); s.add_argument("ep"); s.add_argument("page"); s.set_defaults(fn=cmd_grid)
     s = sp.add_parser("letter", parents=[common]); s.add_argument("ep"); s.add_argument("--pages"); s.set_defaults(fn=cmd_letter)
     s = sp.add_parser("qa", parents=[common]); s.add_argument("ep"); s.set_defaults(fn=cmd_qa)
