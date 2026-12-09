@@ -92,6 +92,8 @@ class BenchTests(unittest.TestCase):
     def test_report_compares_two_runs_and_warns_on_confounding(self):
         prompt_dir = os.path.join(self.dir, "variant")
         os.makedirs(prompt_dir)
+        with open(os.path.join(prompt_dir, "p02.txt"), "w", encoding="utf-8") as f:
+            f.write("VARIANT PROMPT")
         with FakeGrok() as g:
             self.bench(g, "run", "1", "--pages", "2", "--runs", "1", "--label", "a")
             self.bench(g, "run", "1", "--pages", "2", "--runs", "1", "--label", "b", "--no-refs", "--prompt-dir", prompt_dir)
@@ -99,6 +101,8 @@ class BenchTests(unittest.TestCase):
         code, o, e = self.t("bench", "report", a, b)
         self.assertEqual(code, 0, e)
         self.assertIn("use_refs True → False", o)
+        self.assertIn("prompts", o.split("\n")[0])
+        self.assertNotIn(", refs ", o.split("\n")[0])
         self.assertIn("경고: 조건이 2개", o)
         self.assertIn("2장:", o)
 
@@ -112,6 +116,15 @@ class BenchTests(unittest.TestCase):
         self.assertIn("오탐률(원본): 0% (0/1", o)
         variants = [r["variant"] for r in self.samples(self.runs()[0])]
         self.assertEqual(variants, ["clean", "big_dark", "small_light"])
+
+    def test_probe_excludes_pages_flagged_on_clean_image(self):
+        png = helpers.make_image(os.path.join(self.dir, "img.png"))
+        self.t("ingest", "1", "2", png)
+        with FakeGrok(answers=[STRAY, STRAY, STRAY]) as g:
+            code, o, e = self.bench(g, "probe", "1", "--parallel", "1")
+        self.assertEqual(code, 0, e + o)
+        self.assertIn("장 2 제외", o)
+        self.assertIn("재현율(전체): -", o)
 
     def test_probe_rejects_allowed_text(self):
         png = helpers.make_image(os.path.join(self.dir, "img.png"))
@@ -128,14 +141,19 @@ class BenchTests(unittest.TestCase):
         a, b = self.runs()
         code, o, e = self.t("bench", "sheet", a, b, "--seed", "1")
         self.assertEqual(code, 0, e)
-        stem = os.path.join(self.root, "bench", "sheets", "%s__vs__%s" % (a, b))
+        stem = os.path.join(self.root, "bench", "sheets", "%s__vs__%s__seed1" % (a, b))
         self.assertTrue(os.path.isfile(stem + ".png"))
         with open(stem + ".key.json", encoding="utf-8") as f:
             key = json.load(f)
         self.assertEqual(len(key), 2)
         self.assertEqual(sorted([key[0]["L"], key[0]["R"]]), [a, b])
+        code, o, e = self.t("bench", "sheet", a, b, "--seed", "1")
+        self.assertEqual(code, 2)
+        self.assertIn("덮어쓰지", e)
         code, o, e = self.t("bench", "list")
         self.assertIn(a, o)
+        code, o, e = self.t("bench", "report", a, b, a)
+        self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":

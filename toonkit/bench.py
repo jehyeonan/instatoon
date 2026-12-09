@@ -8,6 +8,7 @@
 """
 import concurrent.futures
 import datetime
+import hashlib
 import json
 import math
 import os
@@ -15,9 +16,11 @@ import random
 import re
 import shutil
 import statistics
+import threading
 import time
+import urllib.parse
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import __version__, imaging, lettering, review
 from .util import FONT_DIR, RATIO_MAX, RATIO_MIN, ToonError, now, read_json, write_json
@@ -25,7 +28,8 @@ from .util import FONT_DIR, RATIO_MAX, RATIO_MIN, ToonError, now, read_json, wri
 LABEL_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 # 검수 신뢰도 측정 변형: (이름, 글자 크기 비율, 글자색)
 PROBE_VARIANTS = (("big_dark", 0.07, (0, 0, 0)), ("small_light", 0.03, (150, 150, 150)))
-FACTORS = ("image_model", "vision_model", "api_style", "resolution", "use_refs", "attempts", "prompt_set")
+FACTORS = ("image_model", "vision_model", "api_style", "base_url", "resolution", "use_refs", "refs", "attempts",
+           "parallel", "prompts", "pages", "runs", "text", "repeat")
 
 
 def bench_dir(proj):
@@ -135,10 +139,25 @@ def _generate_sample(client, proj, page, text, refs, k, out_dir, resolution, do_
     return sample
 
 
-def write_samples(out_dir, rows):
-    with open(os.path.join(out_dir, "samples.jsonl"), "w", encoding="utf-8") as f:
-        for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+def collect(tasks, worker, out_dir, parallel, sort_key):
+    """tasks 를 병렬로 처리하며 끝나는 대로 samples.jsonl 에 한 줄씩 덧붙인다(중단돼도 기록이 남는다).
+    모두 끝나면 sort_key 순서로 다시 쓴다."""
+    path = os.path.join(out_dir, "samples.jsonl")
+    lock = threading.Lock()
+    rows = []
+    with open(path, "a", encoding="utf-8") as f:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(parallel, len(tasks)))) as pool:
+            for future in concurrent.futures.as_completed([pool.submit(worker, t) for t in tasks]):
+                row = future.result()
+                with lock:
+                    rows.append(row)
+                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    f.flush()
+    rows.sort(key=sort_key)
+    with open(path, "w", encoding="utf-8") as f:
+        for row in rows:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return rows
 
 
 def run(proj, ep, sb, pages, client, runs, resolution, do_review, label=None, parallel=4,
@@ -150,17 +169,18 @@ def run(proj, ep, sb, pages, client, runs, resolution, do_review, label=None, pa
     for n, (text, refs, _) in prompts.items():
         with open(os.path.join(out_dir, "prompts", "p%02d.txt" % n), "w", encoding="utf-8") as f:
             f.write(text)
+    ref_files = sorted(set(r for _, refs, _ in prompts.values() for r in refs))
     config = {"kind": "generation", "run_id": run_id, "episode": ep, "pages": pages, "runs": runs, "review": do_review,
               "resolution": resolution, "use_refs": use_refs, "parallel": parallel, "attempts": client.config.attempts,
-              "prompt_set": os.path.abspath(prompt_dir) if prompt_dir else "jobs.json",
+              "prompt_set": os.path.basename(os.path.abspath(prompt_dir)) if prompt_dir else "jobs.json",
+              "refs_sha1": dict((os.path.basename(r), review.file_hash(r)) for r in ref_files),
               "prompt_sha1": dict((str(n), review.file_hash(os.path.join(out_dir, "prompts", "p%02d.txt" % n))) for n in prompts),
               "toon_version": __version__, "started": now(), "client": client.config.describe()}
     write_json(os.path.join(out_dir, "config.json"), config)
     tasks = [(lettering.sb_page(sb, n), prompts[n][0], prompts[n][1], k) for n in pages for k in range(1, runs + 1)]
     out("실험 %s: %d장 x %d회 = 생성 %d건%s" % (run_id, len(pages), runs, len(tasks), ", 검수 포함" if do_review else ""))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(parallel, len(tasks)))) as pool:
-        samples = list(pool.map(lambda t: _generate_sample(client, proj, t[0], t[1], t[2], t[3], out_dir, resolution, do_review), tasks))
-    write_samples(out_dir, samples)
+    collect(tasks, lambda t: _generate_sample(client, proj, t[0], t[1], t[2], t[3], out_dir, resolution, do_review),
+            out_dir, parallel, lambda s: (s["page"], s["run"]))
     config["finished"] = now()
     write_json(os.path.join(out_dir, "config.json"), config)
     return run_id
@@ -214,9 +234,14 @@ def inject_text(src, dest, text, size_ratio, color):
         im = im.convert("RGB")
     w, h = im.size
     draw = ImageDraw.Draw(im)
-    font = ImageFont.truetype(os.path.join(FONT_DIR, "Pretendard-Bold.otf"), max(14, int(w * size_ratio)))
     x, y = int(w * 0.08), int(h * 0.10)
-    left, top, right, bottom = draw.textbbox((x, y), text, font=font)
+    size = max(14, int(w * size_ratio))
+    while True:  # 긴 문구는 이미지 폭 안에 들어올 때까지 줄인다
+        font = ImageFont.truetype(os.path.join(FONT_DIR, "Pretendard-Bold.otf"), size)
+        left, top, right, bottom = draw.textbbox((x, y), text, font=font)
+        if right <= w * 0.92 or size <= 14:
+            break
+        size -= 2
     pad = max(6, int(w * 0.01))
     draw.rectangle([left - pad, top - pad, right + pad, bottom + pad], fill=(255, 255, 255))
     draw.text((x, y), text, fill=color, font=font)
@@ -228,14 +253,17 @@ def probe(proj, ep, sb, pages, client, text, repeat=1, label=None, parallel=4, o
 
     변형: clean(원본), big_dark / small_light(허용 밖 글자), allowed(그 장의 in_image_text 를 넣은 대조군, 있을 때만).
     """
-    jobs = []
-    run_id, out_dir = make_run_dir(proj, label)
-    for n in pages:
+    sources = []
+    for n in pages:  # 폴더를 만들기 전에 입력부터 검사한다
         page = lettering.sb_page(sb, n)
         allowed = page.get("in_image_text") or []
         if text in allowed:
             raise ToonError("%d장: 삽입 글자 '%s' 가 그 장의 허용 글자 목록에 있습니다. 다른 --text 를 쓰세요." % (n, text))
-        src, _ = review.page_image(proj, ep, n, "gen")
+        sources.append((page, allowed, review.page_image(proj, ep, n, "gen")[0]))
+    jobs = []
+    run_id, out_dir = make_run_dir(proj, label)
+    for page, allowed, src in sources:
+        n = page["n"]
         jobs.append((page, "clean", src))
         for name, size_ratio, color in PROBE_VARIANTS:
             dest = os.path.join(out_dir, "p%02d_%s.png" % (n, name))
@@ -248,6 +276,7 @@ def probe(proj, ep, sb, pages, client, text, repeat=1, label=None, parallel=4, o
     tasks = [(page, variant, path, k) for page, variant, path in jobs for k in range(1, repeat + 1)]
     write_json(os.path.join(out_dir, "config.json"), {"kind": "probe", "run_id": run_id, "episode": ep, "pages": pages,
                                                       "text": text, "repeat": repeat, "parallel": parallel,
+                                                      "images_sha1": dict(("p%02d" % p["n"], review.file_hash(src)) for p, _, src in sources),
                                                       "attempts": client.config.attempts, "toon_version": __version__,
                                                       "started": now(), "client": client.config.describe()})
     out("검수 측정 %s: 이미지 %d장 x 반복 %d = 검수 %d건" % (run_id, len(jobs), repeat, len(tasks)))
@@ -261,9 +290,8 @@ def probe(proj, ep, sb, pages, client, text, repeat=1, label=None, parallel=4, o
             row["review_error"] = scrub(str(e))
         return row
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(parallel, len(tasks)))) as pool:
-        rows = list(pool.map(one, tasks))
-    write_samples(out_dir, rows)
+    order = dict((v, i) for i, v in enumerate(["clean"] + [v[0] for v in PROBE_VARIANTS] + ["allowed"]))
+    collect(tasks, one, out_dir, parallel, lambda r: (r["page"], order[r["variant"]], r["repeat"]))
     return run_id
 
 
@@ -272,11 +300,13 @@ def summarize_probe(rows):
         return any(i["type"] == "stray_text" for i in r["issues"])
 
     done = [r for r in rows if "issues" in r]
-    injected = [r for r in done if r["variant"] in [v[0] for v in PROBE_VARIANTS]]
-    out = {"kind": "probe", "reviewed": len(done), "review_errors": len(rows) - len(done),
+    # 원본에서 이미 stray_text 를 지적한 장은 삽입 글자를 찾았는지 구분할 수 없으므로 재현율에서 뺀다.
+    excluded = sorted(set(r["page"] for r in done if r["variant"] == "clean" and stray(r)))
+    injected = [r for r in done if r["variant"] in [v[0] for v in PROBE_VARIANTS] and r["page"] not in excluded]
+    out = {"kind": "probe", "reviewed": len(done), "review_errors": len(rows) - len(done), "recall_excluded_pages": excluded,
            "stray_text_recall": rate(len([r for r in injected if stray(r)]), len(injected))}
     for name, _, _ in PROBE_VARIANTS:
-        sub = [r for r in done if r["variant"] == name]
+        sub = [r for r in injected if r["variant"] == name]
         out["recall_" + name] = rate(len([r for r in sub if stray(r)]), len(sub))
     for variant in ("clean", "allowed"):
         sub = [r for r in done if r["variant"] == variant]
@@ -305,11 +335,29 @@ def fmt_rate(r):
     return "%.0f%% (%d/%d, CI %.0f~%.0f%%)" % (r["rate"] * 100, r["k"], r["n"], r["ci95"][0] * 100, r["ci95"][1] * 100)
 
 
+def urlhost(url):
+    """API 주소에서 호스트만 남긴다(프록시와 직접 연결을 구분하는 조건)."""
+    return urllib.parse.urlsplit(url).hostname if url else None
+
+
+def short_hash(mapping):
+    """해시 묶음(dict)을 짧은 지문 하나로 줄인다. 내용이 바뀌면 지문도 바뀐다."""
+    if not mapping:
+        return None
+    return hashlib.sha1(json.dumps(mapping, sort_keys=True).encode("utf-8")).hexdigest()[:10]
+
+
 def factors(cfg):
+    """두 실험을 비교할 때 볼 조건. 검수를 안 한 생성 실험은 검수 모델을 조건으로 보지 않는다."""
     client = cfg.get("client") or {}
     values = dict(client)
-    values.update(resolution=cfg.get("resolution"), use_refs=cfg.get("use_refs"), attempts=cfg.get("attempts"),
-                  prompt_set=cfg.get("prompt_set"))
+    values.update(base_url=urlhost(client.get("base_url")), resolution=cfg.get("resolution"),
+                  use_refs=cfg.get("use_refs"), refs=short_hash(cfg.get("refs_sha1") or cfg.get("images_sha1")),
+                  attempts=cfg.get("attempts"), parallel=cfg.get("parallel"),
+                  prompts=short_hash(cfg.get("prompt_sha1")), pages=",".join(map(str, cfg.get("pages") or [])),
+                  runs=cfg.get("runs"), text=cfg.get("text"), repeat=cfg.get("repeat"))
+    if cfg.get("kind") == "generation" and not cfg.get("review"):
+        values["vision_model"] = None
     return dict((k, values.get(k)) for k in FACTORS)
 
 
@@ -319,7 +367,8 @@ def report_one(run_id, cfg, s):
              "조건: " + ", ".join("%s=%s" % (k, f[k]) for k in FACTORS if f[k] is not None)]
     if s["kind"] == "probe":
         lines += ["삽입 글자: %s, 반복 %s" % (cfg.get("text"), cfg.get("repeat")),
-                  "stray_text 재현율(전체): " + fmt_rate(s["stray_text_recall"])]
+                  "stray_text 재현율(전체): " + fmt_rate(s["stray_text_recall"]) +
+                  (" (원본에서 이미 지적된 장 %s 제외)" % ",".join(map(str, s["recall_excluded_pages"])) if s["recall_excluded_pages"] else "")]
         lines += ["  %s: %s" % (name, fmt_rate(s["recall_" + name])) for name, _, _ in PROBE_VARIANTS]
         lines += ["오탐률(원본): " + fmt_rate(s["false_positive_clean"]),
                   "오탐률(허용 글자 대조군): " + fmt_rate(s["false_positive_allowed"]),
@@ -343,6 +392,8 @@ def report_one(run_id, cfg, s):
 
 def report(proj, run_ids):
     """실험 1개면 요약, 2개면 조건 차이와 지표를 나란히 보여 준다."""
+    if len(run_ids) > 2:
+        raise ToonError("report 는 실험 1개(요약) 또는 2개(비교)만 받습니다.")
     loaded = [load_run(proj, r) for r in run_ids]
     if len(loaded) == 1:
         cfg, _, s = loaded[0]
@@ -352,6 +403,8 @@ def report(proj, run_ids):
         raise ToonError("종류가 다른 실험은 비교할 수 없습니다: %s(%s), %s(%s)" % (run_ids[0], sa["kind"], run_ids[1], sb_["kind"]))
     fa, fb = factors(ca), factors(cb)
     changed = [k for k in FACTORS if fa[k] != fb[k]]
+    if "use_refs" in changed and "refs" in changed:
+        changed.remove("refs")  # 참조를 끄면 참조 해시도 따라 바뀐다. 같은 변화를 두 번 세지 않는다
     lines = ["바뀐 조건: " + (", ".join("%s %s → %s" % (k, fa[k], fb[k]) for k in changed) or "없음")]
     if len(changed) > 1:
         lines.append("경고: 조건이 %d개 바뀌어 어느 조건 때문에 달라졌는지 구분할 수 없습니다." % len(changed))
@@ -396,13 +449,16 @@ def blind_sheet(proj, run_a, run_b, seed=None):
         for j, (run_id, name) in enumerate(order):
             x = pad + j * (cell_w + pad)
             with Image.open(os.path.join(bench_dir(proj), run_id, name)) as im:
-                sheet.paste(im.convert("RGB").resize((cell_w, cell_h)), (x, y + 40))
+                cell = ImageOps.pad(im.convert("RGB"), (cell_w, cell_h), color=(235, 235, 235))  # 비율 유지
+                sheet.paste(cell, (x, y + 40))
             draw.text((x, y + 4), "#%d %s  (%d장 %d회)" % (i + 1, "LR"[j], n, k), fill=(0, 0, 0), font=font)
         key.append({"item": i + 1, "page": n, "run": k, "L": order[0][0], "R": order[1][0]})
     out_dir = os.path.join(bench_dir(proj), "sheets")
     os.makedirs(out_dir, exist_ok=True)
-    stem = "%s__vs__%s" % (run_a, run_b)
+    stem = "%s__vs__%s__seed%s" % (run_a, run_b, seed if seed is not None else datetime.datetime.now().strftime("%H%M%S"))
     sheet_path = os.path.join(out_dir, stem + ".png")
+    if os.path.exists(sheet_path):
+        raise ToonError("같은 비교 시트가 이미 있습니다(평가 중인 정답 키를 덮어쓰지 않습니다): %s" % sheet_path)
     sheet.save(sheet_path)
     write_json(os.path.join(out_dir, stem + ".key.json"), key)
     return sheet_path, os.path.join(out_dir, stem + ".key.json")

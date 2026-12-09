@@ -458,6 +458,7 @@ def cmd_bench(a):
                              parallel=a.parallel, out=out)
     else:
         if a.dry_run:
+            bench.load_prompts(proj, ep, pages, a.prompt_dir, not a.no_refs)  # 프롬프트·참조 경로를 미리 검사한다
             out("실험 계획: %d장 x %d회 = 생성 %d건%s, 참조 이미지 %s, model=%s, resolution=%s, 시도 %d회"
                 % (len(pages), a.runs, len(pages) * a.runs, " + 검수 같은 수" if a.review else "",
                    "끔" if a.no_refs else "씀", config.image_model, a.resolution, config.attempts))
