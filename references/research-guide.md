@@ -11,7 +11,7 @@
 | `... [--attempts 1] [--parallel 4] [--vision-model V] [--dry-run]` | 기본은 재시도 없이 첫 시도 결과를 잰다 |
 | `toon bench probe <ep> [--pages] [--text "SALE 50% OFF"] [--repeat 2]` | 채택 이미지와 글자를 넣은 사본을 검수해 Grok 검수의 재현율·오탐률·반복 일치율을 잰다 |
 | `toon bench report <run_id> [<run_id2>]` | 1개면 요약, 2개면 바뀐 조건과 지표를 나란히 보여 준다 |
-| `toon bench sheet <run_a> <run_b> [--seed N]` | 같은 장·회차 그림을 좌우 무작위로 놓은 사람 평가용 시트와 정답 키 |
+| `toon bench sheet <run_a> <run_b> [--seed N]` | 같은 장·회차 그림을 좌우 무작위로 놓은 사람 평가용 시트와 정답 키(비율 유지, 기존 시트는 덮어쓰지 않음) |
 | `toon bench list` | 실험 목록 |
 
 ## 기록되는 것
@@ -20,17 +20,18 @@
 - `prompts/pNN.txt`: 실행에 쓴 프롬프트 사본. 실험을 시작할 때 한 번 읽어 고정한다.
 - `samples.jsonl`: 표본 1건마다 장, 회차, 엔드포인트, 참조 수, 지연 시간, 원본·최종 크기, 원본 비율 통과, 최종 비율 통과, 크롭 여부, 이미지 SHA-1, generation_id, revised_prompt(응답에 있을 때), 검수 지적, 오류와 오류 분류.
 - `summary.json`: `report` 가 samples.jsonl 에서 다시 계산해 쓰는 캐시.
+- 표본은 끝나는 대로 samples.jsonl 에 덧붙이므로 실행이 중간에 끊겨도 그때까지의 기록이 남는다. 참조 이미지와 probe 대상 이미지의 SHA-1 도 config.json 에 남는다.
 
 ## 지표
 
 | 지표 | 뜻 |
 | --- | --- |
-| error | 생성 실패 비율. `--attempts 1`(기본)이면 첫 시도 기준. 분류: http_429, http_5xx, timeout, connection, bad_image, other |
+| error | 생성 실패 비율. `--attempts 1`(기본)이면 첫 시도 기준. 분류: http_<상태코드>(예: http_429, http_503), timeout, connection, bad_image, other |
 | source_ratio_ok | 모델이 준 원본이 4:5(0.78~0.82)였는가. 모델 자체의 비율 준수 |
 | final_ratio_ok, cropped | 크롭 뒤 4:5 가 되었는가, 크롭했는가. 가로·정사각은 크롭하지 않아 final 이 실패한다 |
 | latency_s | 첫 바이트가 아닌 전체 응답 시간의 p50, p90, 최대 |
-| review_fail, issue_by_type | Grok 검수가 오류(error)로 판정한 표본 비율, 지적 종류별 비율 |
-| stray_text_recall | probe: 글자를 넣은 사본에서 stray_text 를 찾은 비율(큰 검정 글자, 작은 회색 글자 따로) |
+| review_fail, issue_by_type | Grok 검수가 오류(severity=error)로 판정한 표본 비율, 지적 종류별 비율(심각도 무관). probe 재현율은 종류(stray_text) 기준이라 정의가 다르다 |
+| stray_text_recall | probe: 글자를 넣은 사본에서 stray_text 지적이 나온 비율(큰 검정 글자, 작은 회색 글자 따로). 원본에서 이미 stray_text 를 지적한 장은 뺀다. 지적 문장이 삽입 글자를 가리키는지는 확인하지 않는다 |
 | false_positive_clean / allowed | probe: 원본, 그리고 그 장의 허용 글자를 넣은 대조군에서 stray_text 라고 잘못 지적한 비율 |
 | repeat_agreement | probe: 같은 이미지를 `--repeat` 번 검수했을 때 판정이 모두 같은 비율 |
 
@@ -40,9 +41,10 @@
 
 - 표본이 작으면 신뢰구간이 넓다. 장 3개 x 2회(6건)로는 20%p 차이도 구간 안에 묻힌다. 결론이 필요하면 표본을 늘린다.
 - 같은 장의 반복은 독립 표본이 아니다. 장마다 난이도가 다르므로 `report` 의 장별 결과를 함께 보고, 두 실험은 같은 장 집합으로 비교한다.
+- p90 은 nearest-rank 로 계산한다. 표본이 10개 미만이면 사실상 최댓값과 같다.
 - 시드가 없으므로 다시 돌리면 같은 분포에서 새로 뽑는 것이다. 같은 결과가 재현되지는 않는다.
 - 지연 시간은 병렬 수, 시간대, 서버 부하, 중계 서버 경유 여부에 따라 달라진다. 프록시를 거친 수치를 api.x.ai 직접 수치로 일반화하지 않는다.
-- 한 번에 조건을 하나만 바꾼다. `report` 는 두 실험의 조건 차이를 출력하고, 둘 이상 바뀌면 경고한다.
+- 한 번에 조건을 하나만 바꾼다. `report` 는 모델, 요청 형식, 접속 호스트, 해상도, 참조 사용과 참조 이미지 내용, 시도 횟수, 병렬 수, 프롬프트 내용, 장 집합, 회차를 비교해 둘 이상 바뀌면 경고한다.
 - 여러 지표를 동시에 보면 우연히 차이 나는 항목이 생긴다. 탐색용 결과로 읽고, 확인이 필요하면 그 조건만 다시 실험한다.
 - 자동 검수는 Grok 계열 모델이 Grok 이미지를 채점한 값이다. 화질과 그림체 선호는 `bench sheet` 로 사람이 정답 키를 보지 않고 평가한다.
 - probe 의 합성 글자는 크고 대비가 분명해 실제 그림 속 글자보다 찾기 쉽다. 재현율은 실제보다 높게 나오는 쪽으로 읽는다. probe 는 생성 이미지(gen) 단계용이다.
