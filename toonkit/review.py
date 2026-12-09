@@ -118,14 +118,20 @@ def parse_issues(answer):
     return issues
 
 
+def review_image(client, proj, page, image_path, stage):
+    """이미지 파일 하나를 장(page)의 콘티 기준으로 검수해 issues 목록을 돌려준다(toon bench 도 쓴다)."""
+    sheets = [s for s in (proj.approved_sheet(c) for c in page.get("cast") or []) if s]
+    answer = client.ask_about_images(build_question(proj, page, stage), [image_path] + sheets)
+    return parse_issues(answer)
+
+
 def review_page(client, proj, ep, sb, n, stage):
     page = lettering.sb_page(sb, n)
     src, v = page_image(proj, ep, n, stage)
     sha1 = file_hash(src)  # 호출 전에 계산해 판정과 이미지가 어긋나지 않게 한다
-    sheets = [s for s in (proj.approved_sheet(c) for c in page.get("cast") or []) if s]
-    answer = client.ask_about_images(build_question(proj, page, stage), [src] + sheets)
+    issues = review_image(client, proj, page, src, stage)
     return {"page": n, "stage": stage, "version": v, "image": proj.store_path(src), "sha1": sha1,
-            "issues": parse_issues(answer), "ts": now()}
+            "issues": issues, "ts": now()}
 
 
 def review_path(proj, ep):
