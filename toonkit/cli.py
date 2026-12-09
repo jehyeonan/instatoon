@@ -9,7 +9,7 @@ import sys
 
 from PIL import Image
 
-from . import exporter, formats, lettering, plancmd, planning, prompts, qa as qa_mod, render, review, schema, stylecmd, xai
+from . import bench, exporter, formats, lettering, plancmd, planning, prompts, qa as qa_mod, render, review, schema, stylecmd, xai
 from .styles import PALETTES, TEMPLATE_BIBLE
 from .project import Project
 from .util import RATIO_MAX, RATIO_MIN, ToonError, find_root, norm_ep, norm_page, now, read_json, verify_image, write_json
@@ -432,6 +432,41 @@ def cmd_review(a):
         sys.exit(1)
 
 
+def cmd_bench(a):
+    """연구용 실험: 반복 생성 측정(run), 검수 신뢰도 측정(probe), 보고(report), 사람 평가 시트(sheet), 목록(list)."""
+    proj = Project.open(a.root)
+    if a.bc == "list":
+        out(bench.list_runs(proj))
+        return
+    if a.bc == "report":
+        out(bench.report(proj, a.run_ids))
+        return
+    if a.bc == "sheet":
+        sheet, key = bench.blind_sheet(proj, a.run_a, a.run_b, seed=a.seed)
+        out("비교 시트: %s\n정답 키: %s (평가가 끝난 뒤에 여세요)" % (sheet, key))
+        return
+    ep = norm_ep(a.ep)
+    sb, _ = proj.valid_storyboard(ep)
+    pages = pages_arg(a.pages, sb)
+    config = xai.Config.from_env(image_model=getattr(a, "model", None), vision_model=a.vision_model, attempts=a.attempts)
+    if a.bc == "probe":
+        if not a.pages:
+            pages = [n for n in pages if proj.chosen_file(ep, n)[1]]
+            if not pages:
+                raise ToonError("채택된 이미지가 있는 장이 없습니다.")
+        run_id = bench.probe(proj, ep, sb, pages, xai.Client(config), a.text, repeat=a.repeat, label=a.label,
+                             parallel=a.parallel, out=out)
+    else:
+        if a.dry_run:
+            out("실험 계획: %d장 x %d회 = 생성 %d건%s, 참조 이미지 %s, model=%s, resolution=%s, 시도 %d회"
+                % (len(pages), a.runs, len(pages) * a.runs, " + 검수 같은 수" if a.review else "",
+                   "끔" if a.no_refs else "씀", config.image_model, a.resolution, config.attempts))
+            return
+        run_id = bench.run(proj, ep, sb, pages, xai.Client(config), a.runs, a.resolution, a.review, label=a.label,
+                           parallel=a.parallel, prompt_dir=a.prompt_dir, use_refs=not a.no_refs, out=out)
+    out(bench.report(proj, [run_id]))
+
+
 def cmd_grid(a):
     proj = Project.open(a.root)
     out(lettering.draw_grid(proj, norm_ep(a.ep), norm_page(a.page)))
@@ -655,6 +690,29 @@ def build_parser():
     s = sp.add_parser("approve", parents=[common]); s.add_argument("ep"); s.add_argument("page"); s.add_argument("--version", type=int); s.add_argument("--force", action="store_true", help="마지막 qa 오류를 무시하고 승인"); s.set_defaults(fn=cmd_approve)
     s = sp.add_parser("export", parents=[common]); s.add_argument("ep"); s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_export)
     s = sp.add_parser("status", parents=[common]); s.add_argument("ep", nargs="?"); s.set_defaults(fn=cmd_status)
+    s = sp.add_parser("bench", parents=[common], help="연구용 실험: 반복 생성·검수 측정과 비교(에피소드 기록은 건드리지 않음)")
+    bs = s.add_subparsers(dest="bc"); bs.required = True
+    x = bs.add_parser("run", parents=[common], help="장별 프롬프트를 여러 번 생성(+검수)해 오류·비율·지연·검수 지적률을 잰다")
+    x.add_argument("ep"); x.add_argument("--pages"); x.add_argument("--runs", type=count_arg(1), default=3)
+    x.add_argument("--review", action="store_true", help="표본마다 Grok 비전 검수도 한다")
+    x.add_argument("--resolution", choices=xai.RESOLUTIONS, default="2k"); x.add_argument("--model", help="이미지 모델")
+    x.add_argument("--prompt-dir", help="pNN.txt 가 있으면 그 장의 프롬프트를 이것으로 바꿔 실험")
+    x.add_argument("--no-refs", action="store_true", help="참조 이미지(캐릭터 시트) 없이 생성")
+    x.add_argument("--dry-run", action="store_true")
+    x = bs.add_parser("probe", parents=[common], help="원본과 글자를 넣은 사본을 검수해 Grok 검수의 재현율·오탐률·일치율을 잰다")
+    x.add_argument("ep"); x.add_argument("--pages"); x.add_argument("--text", default="SALE 50% OFF")
+    x.add_argument("--repeat", type=count_arg(1), default=1, help="같은 이미지를 몇 번 검수할지(판정 일치율)")
+    for y in bs.choices["run"], x:
+        y.add_argument("--label", help="실험 이름 꼬리표(영문·숫자·_·-)")
+        y.add_argument("--vision-model", help="검수 모델")
+        y.add_argument("--parallel", type=count_arg(1), default=4)
+        y.add_argument("--attempts", type=count_arg(1), default=1, help="요청당 시도 횟수(기본 1: 첫 시도 성공률을 잼)")
+    x = bs.add_parser("report", parents=[common], help="실험 1개 요약, 2개면 조건 차이와 지표 비교")
+    x.add_argument("run_ids", nargs="+", metavar="run_id")
+    x = bs.add_parser("sheet", parents=[common], help="두 실험의 그림을 좌우 무작위로 놓은 사람 평가용 시트와 정답 키")
+    x.add_argument("run_a"); x.add_argument("run_b"); x.add_argument("--seed", type=int)
+    bs.add_parser("list", parents=[common])
+    s.set_defaults(fn=cmd_bench, no_lock=True)
     s = sp.add_parser("doctor", parents=[common], help="실행 환경과 Grok API 설정 점검")
     s.add_argument("--online", action="store_true", help="API 에 모델 목록을 물어 연결과 모델 이름까지 확인"); s.set_defaults(fn=cmd_doctor)
     return ap
@@ -676,7 +734,8 @@ def count_arg(minimum):
 def main(argv=None):
     a = build_parser().parse_args(argv)
     try:
-        with series_lock(a):
+        # bench 는 에피소드 상태를 바꾸지 않고 오래 걸리므로 시리즈 잠금을 잡지 않는다.
+        with (contextlib.nullcontext() if getattr(a, "no_lock", False) else series_lock(a)):
             a.fn(a)
     except ToonError as e:
         print("오류: %s" % e, file=sys.stderr)
@@ -710,4 +769,3 @@ def series_lock(a):
 
 if __name__ == "__main__":
     sys.exit(main())
-
