@@ -72,6 +72,10 @@ In practice the agent drives these commands and stops at each approval gate desc
 
 Details and sources: [references/grok-guide.md](references/grok-guide.md).
 
+## Research use
+
+`toon bench` turns the pipeline into an experiment harness without touching episode history. `bench run` regenerates the same pages N times under one changed condition (model, prompt variant via `--prompt-dir`, `--no-refs`, resolution) and records first-attempt error kinds, source vs. final aspect-ratio compliance, latency p50/p90 and Grok-review issue rates with Wilson 95% intervals. `bench probe` measures the vision reviewer itself (recall on injected text at two sizes/contrasts, false positives on clean pages and on allowed text, repeat agreement). `bench report` compares two runs and warns when more than one factor changed, and `bench sheet` builds a blinded side-by-side sheet for human rating. A first live exploration (2026-12-09): the reviewer caught 32/32 injected texts with 0/16 false positives, and 2 of 19 reference-guided page edits copied the character sheet instead of drawing the scene. See [references/research-guide.md](references/research-guide.md).
+
 ## Tests
 
     python -m unittest              # 170+ tests, no network
@@ -83,7 +87,7 @@ Grok tests run against a local fake API server (`tests/fake_grok.py`) that check
 ## Limitations
 
 - Verification status: Grok vision review and Grok image generation/editing (grok-imagine-image-2.0, through an OpenAI-compatible xAI image relay) were run against the live models. The direct api.x.ai request shape follows the xAI docs and is tested against a local fake server.
-- In one of thirteen live page generations, an edit that used the character sheet as reference copied the sheet's expression and prop rows into the page. `toon review` flagged it and a re-render fixed it.
+- In two of nineteen live reference-guided page generations, an edit that used the character sheet as reference copied the sheet's expression and prop rows into the page. `toon review` flagged it and a re-render fixed it.
 - Grok vision review is a model judgment, so it only produces warnings. A human still looks at every lettered page before approval.
 - Character consistency across pages and strict text-free output from image models are not guaranteed. That is why the review step exists.
 - Balloon placement is chosen by the agent from a coordinate grid. There is no automatic face avoidance.

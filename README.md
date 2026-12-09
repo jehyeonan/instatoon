@@ -89,6 +89,7 @@ Codex 에서 "인스타툰 만들자"처럼 말하면 SKILL.md 의 절차를 따
 | character render <id> [--no-style] [--dry-run ...] | 최신 시트 프롬프트를 Grok 으로 생성해 시트 버전으로 등록(승인된 그림체 샘플을 참조) |
 | style render [--no-plan] [--dry-run ...] | 최근 style prompt 의 샘플 프롬프트(프리셋별)를 Grok 으로 생성해 등록 |
 | review <ep> [--pages] [--stage gen\|lettered] [--model M] | Grok 비전 검수, review.json 기록. 오류 판정이 있으면 종료코드 1. 결과는 qa 경고로 이어짐 |
+| bench run\|probe\|report\|sheet\|list ... | 연구용 실험: 같은 프롬프트를 반복 생성·검수해 모델·프롬프트·참조 사용을 비교하고, Grok 검수의 재현율·오탐률을 잰다. 에피소드 기록은 건드리지 않는다([research-guide](references/research-guide.md)) |
 | doctor [--online] | Python·Pillow·글꼴·Grok 설정 점검, --online 은 모델 목록 조회 |
 | grid <ep> <page> | 10% 격자 + 좌표 라벨 grid.png |
 | letter <ep> [--pages] | letter.json 으로 lettered.png (표지·엔딩 자동 문구) |
@@ -126,6 +127,10 @@ examples/yunseo 는 가상의 예시 시리즈 「윤서 대리의 퇴근 후 3�
 - ep01_preview.jpg: Grok 경로(`toon render` → `toon review` → `toon letter` → `toon export`)로 끝까지 만든 EP.1 8장 미리보기
 
 예제로 시작하려면 폴더를 작업 위치에 복사하고, 캐릭터 시트를 생성해 `toon character ingest yunseo <png>` → `toon character approve yunseo` 한 뒤 `toon prompt 1` 부터 진행한다. 예제 콘티의 장면 문구가 그림 여백을 지정하므로 예제 letter.json 은 새로 생성한 그림에서는 위치를 다시 잡아야 할 수 있다.
+
+## 연구·개발용 실험
+
+`toon bench` 로 이미지 모델, 프롬프트 변형, 참조 이미지 사용, 해상도를 같은 장 집합에서 비교한다. 첫 시도 오류율, 원본 비율 준수, 지연 시간, 검수 지적률을 윌슨 신뢰구간과 함께 기록하고, 사람 평가용 블라인드 비교 시트도 만든다. 방법과 실제 Grok 탐색 결과는 [research-guide](references/research-guide.md).
 
 ## 알려진 한계
 
